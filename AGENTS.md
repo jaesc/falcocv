@@ -111,6 +111,16 @@ cpp/bin/       → local kernel build output (gitignored)
 - **Point-cloud bbox** -> `ensure_pointcloud_data` asks the native kernel for
   `bbox_center`/`bbox_size` in the same OpenMP pass; it costs ~1 ms on 13 MP
   and prevents the viewer from scanning the whole cloud in Python.
+- **Height Blobs 3D seed filter** -> keep a component by testing `seeds` inside
+  its bounding box, never by indexing `keep_lut[labels]` over the whole crop
+  (32 ms on 13 MP).  The height map is evaluated in place but must keep the
+  original `(world_x*nx + world_y*ny) + z*nz - distance` float32 order for a
+  bit-exact result.
+- **Caliper scans** -> precompute the derivative-of-Gaussian kernel once and
+  batch every station into a single `cv2.remap`.  Build the maps with the
+  original `base + u*Q + v*S` order so the float32 pixels stay bit-exact.
+- **RANSAC median** -> derive the median from the already sorted residuals;
+  calling `np.median` again repeats a partition on every iteration.
 - **Histogram on depth** → support float32/NaN with a finite min/max range;
   never call `np.iinfo` on a float dtype.
 - **Barcode Auto** → try the fast 1D path first (downscaled pyzbar, then

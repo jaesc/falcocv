@@ -47,15 +47,20 @@ def _to_gray(image_data):
     return cv2.cvtColor(image_data, cv2.COLOR_BGR2GRAY)
 
 
-def derivative_of_gaussian(profile, sigma=1.0):
-    """Smooth a 1D profile and return its central-difference derivative."""
-    profile = np.asarray(profile, dtype=np.float32)
+def _gaussian_kernel(sigma):
+    """Return the derivative-of-Gaussian smoothing kernel and its padding."""
     if sigma and sigma > 0.1:
         size = int(6 * sigma) | 1
         x = np.arange(size) - size // 2
         kernel = np.exp(-x**2 / (2 * sigma**2))
         kernel /= kernel.sum()
-        pad = size // 2
+        return kernel, size // 2
+    return None, 0
+
+
+def _dog_with_kernel(profile, kernel, pad):
+    profile = np.asarray(profile, dtype=np.float32)
+    if kernel is not None:
         profile = np.convolve(
             np.pad(profile, pad, mode="edge"), kernel, mode="valid"
         )
@@ -63,6 +68,12 @@ def derivative_of_gaussian(profile, sigma=1.0):
     if len(profile) >= 3:
         grad[1:-1] = (profile[2:] - profile[:-2]) * 0.5
     return grad
+
+
+def derivative_of_gaussian(profile, sigma=1.0):
+    """Smooth a 1D profile and return its central-difference derivative."""
+    kernel, pad = _gaussian_kernel(sigma)
+    return _dog_with_kernel(profile, kernel, pad)
 
 
 def _subpixel_peak(grad, idx):
@@ -154,15 +165,28 @@ def scan_line_calipers(
     q_values = np.linspace(-caliper_w / 2.0, caliper_w / 2.0, num_q)
     Q, S = np.meshgrid(q_values, s_values)
 
-    points, segments = [], []
-    for station in stations:
+    kernel, pad = _gaussian_kernel(sigma)
+    maps_x = np.empty((count, num_s, num_q), dtype=np.float32)
+    maps_y = np.empty((count, num_s, num_q), dtype=np.float32)
+    bases = []
+    for index, station in enumerate(stations):
         base = center + u * station
-        map_x = (base[0] + u[0] * Q + v[0] * S).astype(np.float32)
-        map_y = (base[1] + u[1] * Q + v[1] * S).astype(np.float32)
-        samples = cv2.remap(
-            gray, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
-        )
-        profile = samples.mean(axis=1, dtype=np.float32)
+        bases.append(base)
+        maps_x[index] = base[0] + u[0] * Q + v[0] * S
+        maps_y[index] = base[1] + u[1] * Q + v[1] * S
+    samples = cv2.remap(
+        gray,
+        maps_x.reshape(count * num_s, num_q),
+        maps_y.reshape(count * num_s, num_q),
+        cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    profiles = samples.reshape(count, num_s, num_q).mean(
+        axis=2, dtype=np.float32
+    )
+
+    points, segments = [], []
+    for index, base in enumerate(bases):
         segments.append(
             (
                 tuple(float(value) for value in base + v * (-scan_len / 2.0)),
@@ -170,7 +194,8 @@ def scan_line_calipers(
             )
         )
         peak = _edge_peak(
-            derivative_of_gaussian(profile, sigma), threshold, polarity, selector
+            _dog_with_kernel(profiles[index], kernel, pad),
+            threshold, polarity, selector,
         )
         if peak is None:
             continue
@@ -235,18 +260,31 @@ def scan_radial_calipers(
     q_values = np.linspace(-caliper_w / 2.0, caliper_w / 2.0, num_q)
     Q, S = np.meshgrid(q_values, s_values)
 
-    points, segments = [], []
+    kernel, pad = _gaussian_kernel(sigma)
+    maps_x = np.empty((count, num_s, num_q), dtype=np.float32)
+    maps_y = np.empty((count, num_s, num_q), dtype=np.float32)
+    geometry = []
     for index in range(count):
         theta = 2.0 * np.pi * index / count
         unit = np.array([np.cos(theta), np.sin(theta)], dtype=np.float64)
         tangent = np.array([-np.sin(theta), np.cos(theta)], dtype=np.float64)
         radial = r_outer + S if outward else r_outer - S
-        map_x = (center[0] + unit[0] * radial + tangent[0] * Q).astype(np.float32)
-        map_y = (center[1] + unit[1] * radial + tangent[1] * Q).astype(np.float32)
-        samples = cv2.remap(
-            gray, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
-        )
-        profile = samples.mean(axis=1, dtype=np.float32)
+        maps_x[index] = center[0] + unit[0] * radial + tangent[0] * Q
+        maps_y[index] = center[1] + unit[1] * radial + tangent[1] * Q
+        geometry.append((unit, tangent))
+    samples = cv2.remap(
+        gray,
+        maps_x.reshape(count * num_s, num_q),
+        maps_y.reshape(count * num_s, num_q),
+        cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    profiles = samples.reshape(count, num_s, num_q).mean(
+        axis=2, dtype=np.float32
+    )
+
+    points, segments = [], []
+    for index, (unit, tangent) in enumerate(geometry):
         end_radius = r_outer + band if outward else r_outer - band
         segments.append(
             (
@@ -255,7 +293,8 @@ def scan_radial_calipers(
             )
         )
         peak = _edge_peak(
-            derivative_of_gaussian(profile, sigma), threshold, polarity, selector
+            _dog_with_kernel(profiles[index], kernel, pad),
+            threshold, polarity, selector,
         )
         if peak is None:
             continue

@@ -169,8 +169,17 @@ def _least_median_model(
         if candidate is None:
             continue
         residuals = residuals_fn(points, *candidate)
-        core = np.sort(residuals)[:core_size]
-        key = (float(np.median(residuals)), float(np.mean(core**2)))
+        ordered = np.sort(residuals)
+        core = ordered[:core_size]
+        count = len(ordered)
+        if count % 2:
+            median = float(ordered[count // 2])
+        else:
+            middle = count // 2
+            median = float(
+                (ordered[middle - 1] + ordered[middle]) / 2.0
+            )
+        key = (median, float(np.mean(core**2)))
         if best_key is None or key < best_key:
             best_key, best_model = key, candidate
     return best_model

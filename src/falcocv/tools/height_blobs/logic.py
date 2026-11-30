@@ -190,13 +190,17 @@ class HeightBlobs3D(BaseTool):
             self.data_changed.emit()
             return
 
-        crop = np.ascontiguousarray(depth[y0:y1, x0:x1], dtype=np.float32)
+        crop = depth[y0:y1, x0:x1]
+        if crop.dtype != np.float32:
+            crop = np.ascontiguousarray(crop, dtype=np.float32)
         crop_h, crop_w = crop.shape[:2]
 
         footprint = np.zeros((crop_h, crop_w), dtype=np.uint8)
         inside = np.zeros((crop_h, crop_w), dtype=bool)
-        z_values = crop * np.float32(scale_z) + np.float32(offset_z)
-        valid = np.isfinite(crop) & (crop != 0.0)
+        z_values = crop * np.float32(scale_z)
+        np.add(z_values, np.float32(offset_z), out=z_values)
+        valid = np.isfinite(crop)
+        valid &= (crop != 0.0)
         for roi_abs, z_min, z_max in entries:
             polygon = np.round(self._roi_corners(roi_abs) - [x0, y0]).astype(np.int32)
             single = np.zeros((crop_h, crop_w), dtype=np.uint8)
@@ -223,10 +227,10 @@ class HeightBlobs3D(BaseTool):
         height = (
             world_x[None, :] * np.float32(normal[0])
             + world_y[:, None] * np.float32(normal[1])
-            + z_values * np.float32(normal[2])
-            - np.float32(plane.distance)
         )
-        height = height.astype(np.float32, copy=False)
+        np.multiply(z_values, np.float32(normal[2]), out=z_values)
+        height += z_values
+        height -= np.float32(plane.distance)
 
         median_px = int(self.params.get("median_px", 0))
         if median_px >= 3:
@@ -257,6 +261,7 @@ class HeightBlobs3D(BaseTool):
             self._publish_empty(img, plane)
             return
 
+        mask = grow.astype(np.uint8)
         if seed_height > min_height:
             seeds = inside & (measure >= seed_height)
             if not seeds.any():
@@ -266,17 +271,22 @@ class HeightBlobs3D(BaseTool):
                 )
                 self._publish_empty(img, plane)
                 return
-            count, labels = cv2.connectedComponents(
-                grow.astype(np.uint8),
+            count, labels, stats, _ = cv2.connectedComponentsWithStats(
+                mask,
                 connectivity=int(self.params.get("connectivity", 8)),
             )
-            keep = np.unique(labels[seeds])
-            keep = keep[keep > 0]
-            keep_lut = np.zeros(count, dtype=bool)
-            keep_lut[keep] = True
-            grow = keep_lut[labels]
-
-        mask = grow.astype(np.uint8)
+            seeded = np.zeros_like(mask)
+            for label in range(1, count):
+                left = int(stats[label, cv2.CC_STAT_LEFT])
+                top = int(stats[label, cv2.CC_STAT_TOP])
+                width = int(stats[label, cv2.CC_STAT_WIDTH])
+                height_box = int(stats[label, cv2.CC_STAT_HEIGHT])
+                region = labels[top:top + height_box, left:left + width] == label
+                if np.any(
+                    seeds[top:top + height_box, left:left + width] & region
+                ):
+                    seeded[top:top + height_box, left:left + width][region] = 1
+            mask = seeded
         close_px = int(self.params.get("close_px", 0))
         if close_px > 0:
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self._kernel(close_px))
@@ -432,7 +442,7 @@ class HeightBlobs3D(BaseTool):
 
     @staticmethod
     def _mask_image(mask, img) -> VisionImage:
-        display = (mask * 255).astype(np.uint8)
+        display = mask * np.uint8(255)
         return VisionImage(display)
 
     def _draw_overlays(self, img, features, fixture=None):
