@@ -978,6 +978,40 @@ changing core count heuristics, or changing runtime edge/factor hypotheses.
   end-to-end after the FCD/LZ4, lazy-color and range-path changes. These are
   aggregated timings only.
 
+## Local gradients and batched pre-gate (2026-11-30)
+
+- `run()` no longer builds the eager full-ROI float32 gradient pair.
+  Candidate refinement and the solver request a `cv2.spatialGradient` block
+  with a one-pixel halo, which is the exact integer Sobel on `uint8`; float
+  inputs fall back to cropping the full pair because the vectorised float
+  Sobel rounds by row length.
+- `_prefer_full_gradients` keeps the shared full-ROI pair when the per
+  candidate windows add up to the search ROI.  A template that fills its
+  search area therefore keeps the historical path; a small template in a
+  large frame uses the local blocks.
+- The geometry pre-gate scores every proposal in one native
+  `shape_match_score` call.  The batched scores are bit-identical to the
+  previous `_alignment_score` per candidate, including the
+  `coordinate_scale` model rescaling.
+- `benchmarks/bench_shape_match.py`, median of 3 runs, same kernel:
+  2.7 MP 72.7 -> 71.5 ms, occlusion20 13.1 -> 12.3 ms, 480x360
+  10.8 -> 10.2 ms; the remaining cases stay within noise.  A 5 MP
+  small-template scene measures 177 -> 174 ms.
+- A/B on the 1005-frame set (same job, same kernel):
+  - reconstructed `shape2_validation` job (764x608 training ROI, template
+    fills the ROI): 1005/1005 poses bit-identical and the TemplateMatch gate
+    rows are identical.  Total time is unchanged because the big template
+    keeps the shared full pair.
+  - small-template job (190x150 training ROI on the same frames): 1005/1005
+    poses bit-identical, ShapeMatch 142.8 -> 135.4 ms (1.05x).  This is the
+    production case the change targets.
+- Synthetic benchmark scenes: poses match to 1e-9 px (float score rounding
+  only).
+- The saved memory is the full-ROI float32 pair only when the template is
+  small relative to the frame; a template that fills the ROI still needs the
+  shared pair for the pre-refine score, and `_prefer_full_gradients` keeps
+  that historical path.
+
 ## Privacy
 
 This document contains only aggregated timings, counts and parameter values. It

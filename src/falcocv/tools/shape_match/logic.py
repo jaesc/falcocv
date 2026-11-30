@@ -2465,26 +2465,52 @@ class ShapeMatch(BaseTool):
                 vote_added += 1
         return chosen[:max(1, int(max_candidates))]
 
-    def _candidate_geometry(self, candidate, gx, gy, search_map,
-                            theta_start, theta_end, scale_start, scale_end):
-        """Score a coarse proposal with gradient alignment."""
+    def _candidate_geometry_batch(self, candidates, gx, gy, search_map,
+                                  theta_start, theta_end, scale_start,
+                                  scale_end):
+        """Score coarse proposals with gradient alignment in one kernel call.
+
+        The kernel evaluates every pose independently, so batching only saves
+        the per-call overhead and the repeated model rescaling.
+        """
         if gx is None or gy is None or search_map is None:
-            return None
+            return [None for _ in candidates]
+        if not candidates:
+            return []
         scale_x, scale_y, origin_x, origin_y = search_map
-        sx = float(candidate["x"]) * scale_x + origin_x
-        sy = float(candidate["y"]) * scale_y + origin_y
-        angle = float(np.clip(candidate["angle"], theta_start, theta_end))
-        scale = float(np.clip(candidate["scale"], scale_start, scale_end))
         model_scale = 1.0 / max(float(scale_x), float(scale_y))
-        return self._alignment_score(
+        count = len(candidates)
+        cx = np.empty(count, dtype=np.float32)
+        cy = np.empty(count, dtype=np.float32)
+        angles = np.empty(count, dtype=np.float32)
+        scales = np.empty(count, dtype=np.float32)
+        for index, candidate in enumerate(candidates):
+            sx = float(candidate["x"]) * scale_x + origin_x
+            sy = float(candidate["y"]) * scale_y + origin_y
+            # Match _alignment_score(coordinate_scale=model_scale): the centre
+            # is divided by the same factor the model is scaled by.
+            cx[index] = sx / model_scale
+            cy[index] = sy / model_scale
+            angles[index] = float(
+                np.clip(candidate["angle"], theta_start, theta_end)
+            )
+            scales[index] = float(
+                np.clip(candidate["scale"], scale_start, scale_end)
+            )
+        scores = self._dt_score(
             gx,
             gy,
-            sx,
-            sy,
-            angle,
-            scale,
-            coordinate_scale=model_scale,
+            None,
+            cx,
+            cy,
+            angles,
+            scales,
+            use_distance=False,
+            model_scale=model_scale,
         )
+        if scores.size != count:
+            return [None for _ in candidates]
+        return [float(score) for score in scores]
 
     @staticmethod
     def _reduced_gray(gray, factor, cached=None, cached_factor=1):
@@ -2635,8 +2661,49 @@ class ShapeMatch(BaseTool):
             return 0.0
         return float(np.mean(distances[valid] < 2.5))
 
+    @staticmethod
+    def _gradient_block(gray, left, top, right, bottom):
+        """Return the Sobel pair for a crop with a one-pixel halo.
+
+        ``spatialGradient`` is a 3x3 Sobel on uint8 and the result is exact
+        integer arithmetic: a pixel only depends on its 3x3 neighbourhood.
+        Extending the crop by one pixel therefore reproduces the full-image
+        gradient exactly on the requested rectangle.  Float inputs use the
+        vectorised float Sobel, whose rounding depends on the row length, so
+        they take the full-image pair and crop it.
+        """
+        height, width = gray.shape[:2]
+        if gray.dtype != np.uint8:
+            gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+            return (
+                np.ascontiguousarray(gx[top:bottom, left:right]),
+                np.ascontiguousarray(gy[top:bottom, left:right]),
+            )
+        halo_left = max(0, left - 1)
+        halo_top = max(0, top - 1)
+        halo_right = min(width, right + 1)
+        halo_bottom = min(height, bottom + 1)
+        block_gx, block_gy = cv2.spatialGradient(
+            gray[halo_top:halo_bottom, halo_left:halo_right]
+        )
+        return (
+            np.ascontiguousarray(
+                block_gx[
+                    top - halo_top:bottom - halo_top,
+                    left - halo_left:right - halo_left,
+                ]
+            ),
+            np.ascontiguousarray(
+                block_gy[
+                    top - halo_top:bottom - halo_top,
+                    left - halo_left:right - halo_left,
+                ]
+            ),
+        )
+
     def _geometry_local_maps(self, gray, gx, gy, x, y, scale,
-                             edge_cache, dt_cache):
+                             edge_cache, dt_cache, gradient_cache):
         """Use a local edge/distance map when it is much cheaper than the ROI."""
         height, width = gray.shape[:2]
         model_radius = 0.0
@@ -2653,6 +2720,8 @@ class ShapeMatch(BaseTool):
             return gx, gy, None, 0, 0
         local_area = (right - left) * (bottom - top)
         if local_area > 0.65 * width * height:
+            if gx is None:
+                gx, gy = self._full_gradients(gray, gradient_cache)
             dt = self._distance_map(
                 dt_cache, self._scene_edges(gray, edge_cache)
             )
@@ -2664,13 +2733,14 @@ class ShapeMatch(BaseTool):
             int(self._model_edge_high),
         )
         dt = cv2.distanceTransform(255 - edges, cv2.DIST_L2, 3)
-        return (
-            np.ascontiguousarray(gx[top:bottom, left:right]),
-            np.ascontiguousarray(gy[top:bottom, left:right]),
-            dt,
-            left,
-            top,
-        )
+        if gx is None:
+            local_gx, local_gy = self._gradient_block(
+                gray, left, top, right, bottom
+            )
+        else:
+            local_gx = np.ascontiguousarray(gx[top:bottom, left:right])
+            local_gy = np.ascontiguousarray(gy[top:bottom, left:right])
+        return local_gx, local_gy, dt, left, top
 
     def _occlusion_refine(self, gx, gy, dt, x, y, angle, scale,
                           angle_min, angle_max, scale_min, scale_max):
@@ -2722,6 +2792,31 @@ class ShapeMatch(BaseTool):
             )
         return x, y, angle, scale, visible_fraction
 
+    def _prefer_full_gradients(self, gray, candidates):
+        """Use one full gradient pair when local blocks would exceed the ROI.
+
+        A small template in a large ROI wins from per-candidate blocks.  A
+        template that fills most of the ROI (the usual ShapeMatch case) would
+        recompute nearly the whole gradient for every candidate, so the shared
+        pair is cheaper and keeps the historical full-ROI path.
+        """
+        if not candidates or self._model_x.size == 0:
+            return False
+        radius = float(np.hypot(self._model_x, self._model_y).max())
+        height, width = gray.shape[:2]
+        roi_area = float(height * width)
+        window_area = 0.0
+        for candidate in candidates:
+            scale = float(candidate.get("scale", 1.0))
+            half = math.ceil(radius * scale + 24.0)
+            side_w = min(width, 2 * half + 1)
+            side_h = min(height, 2 * half + 1)
+            window_area += float(side_w * side_h)
+        # Refinement and the solver each build their own window; the solver
+        # runs on at most the shortlist.
+        calls = len(candidates) + min(len(candidates), _MAX_SOLVE)
+        return window_area * calls > 0.8 * roi_area
+
     @staticmethod
     def _full_gradients(gray, cache):
         if cache[0] is None:
@@ -2748,18 +2843,36 @@ class ShapeMatch(BaseTool):
         angle = float(np.clip(candidate["angle"], theta_start, theta_end))
         scale = float(np.clip(candidate["scale"], scale_start, scale_end))
         if gx is None:
-            gx, gy = self._full_gradients(gray, gradient_cache)
-        score = self._alignment_score(gx, gy, x, y, angle, scale)
+            height, width = gray.shape[:2]
+            model_radius = 0.0
+            if self._model_x.size:
+                model_radius = float(
+                    np.hypot(self._model_x, self._model_y).max()
+                )
+            half = int(math.ceil(model_radius * scale + 2.0))
+            left = max(0, int(math.floor(x)) - half)
+            top = max(0, int(math.floor(y)) - half)
+            right = min(width, int(math.ceil(x)) + half + 1)
+            bottom = min(height, int(math.ceil(y)) + half + 1)
+            if right <= left or bottom <= top:
+                return (x, y, angle, scale, 0.0), None
+            local_gx, local_gy = self._gradient_block(
+                gray, left, top, right, bottom
+            )
+            score = self._alignment_score(
+                local_gx, local_gy, x - left, y - top, angle, scale
+            )
+        else:
+            score = self._alignment_score(gx, gy, x, y, angle, scale)
         return (x, y, angle, scale, score), None
 
     def _solve_pose(self, gray, gx, gy, edge_cache, dt_cache, gradient_cache,
                     x, y, angle, scale,
                     theta_start, theta_end, scale_start, scale_end):
-        if gx is None:
-            gx, gy = self._full_gradients(gray, gradient_cache)
         local_gx, local_gy, dt, offset_x, offset_y = (
             self._geometry_local_maps(
-                gray, gx, gy, x, y, scale, edge_cache, dt_cache
+                gray, gx, gy, x, y, scale, edge_cache, dt_cache,
+                gradient_cache,
             )
         )
         if dt is None:
@@ -3123,18 +3236,21 @@ class ShapeMatch(BaseTool):
             else:
                 pre_gate_source = list(coarse)
             pre_gate_source = list(pre_gate_source) + list(edge_proposals)
-            for candidate in pre_gate_source[:_MAX_PRE_GATE]:
-                score = self._candidate_geometry(
-                    candidate,
-                    pre_gate_gx,
-                    pre_gate_gy,
-                    search_map,
-                    theta_start,
-                    theta_end,
-                    scale_start,
-                    scale_end,
+            pre_gate_source = pre_gate_source[:_MAX_PRE_GATE]
+            pre_scores = self._candidate_geometry_batch(
+                pre_gate_source,
+                pre_gate_gx,
+                pre_gate_gy,
+                search_map,
+                theta_start,
+                theta_end,
+                scale_start,
+                scale_end,
+            )
+            for candidate, score in zip(pre_gate_source, pre_scores):
+                pre_gate.append(
+                    (score if score is not None else -1.0, candidate)
                 )
-                pre_gate.append((score if score is not None else -1.0, candidate))
             pre_gate.sort(key=lambda item: item[0], reverse=True)
             coarse = self._select_pre_gate_candidates(
                 pre_gate,
@@ -3152,16 +3268,18 @@ class ShapeMatch(BaseTool):
         dt_cache = [None]
         edge_cache = [None]
         gradient_cache = [None]
-        if vote_factor == 1:
-            # The vote path only needs the int16 gradients; the alignment
-            # score bilinearly samples them and wants float32.
-            gx = vote_gx.astype(np.float32)
-            gy = vote_gy.astype(np.float32)
+        # Small templates in a large ROI use per-candidate gradient windows
+        # (one-pixel halo); when those windows add up to the ROI it is cheaper
+        # to keep the shared full-resolution pair.
+        if self._prefer_full_gradients(gray_for_match, coarse):
+            if vote_factor == 1 and vote_gray.shape == gray_for_match.shape:
+                # The vote view is the same pixels; reuse its int16 pair.
+                gx = vote_gx.astype(np.float32)
+                gy = vote_gy.astype(np.float32)
+            else:
+                gx, gy = self._full_gradients(gray_for_match, gradient_cache)
         else:
-            # One full-resolution gradient pair for the whole ROI is far
-            # cheaper than a Sobel patch per proposal, and it is cached for
-            # the occlusion solver too.
-            gx, gy = self._full_gradients(gray_for_match, gradient_cache)
+            gx = gy = None
         prepared = []
         for coarse_candidate in coarse:
             pose, diagnostics = self._refine_candidate(
