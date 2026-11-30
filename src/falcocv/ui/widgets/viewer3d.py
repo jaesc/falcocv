@@ -321,6 +321,9 @@ class Viewer3D(QOpenGLWidget):
         # Point cloud data (full resolution)
         self._points = np.zeros((0, 3), dtype=np.float32)
         self._colors = np.zeros((0, 3), dtype=np.uint8)
+        # Input buffers of the last set_data() call, for the no-op skip.
+        self._data_points_ref = None
+        self._data_colors_ref = None
         # Capped subset used by the footer hover readout on huge clouds.
         self._hover_points = self._points
         self._point_size = 3.0
@@ -695,6 +698,17 @@ class Viewer3D(QOpenGLWidget):
     def set_data(self, points, colors=None, bbox_center=None, bbox_size=None):
         if GL is None:
             return
+        # A parameter/ROI edit refreshes the viewer with the same cloud
+        # buffers.  Do not copy the cloud, rebuild the LOD or re-upload the
+        # VBOs (and do not reset the camera) when nothing changed.
+        if (
+            self._gl_initialized
+            and points is self._data_points_ref
+            and colors is self._data_colors_ref
+        ):
+            return
+        self._data_points_ref = points
+        self._data_colors_ref = colors
         self._points = np.ascontiguousarray(points, dtype=np.float32)
         n = len(self._points)
         # Thin the cloud for the hover readout so the footer stays responsive

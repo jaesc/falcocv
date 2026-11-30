@@ -490,6 +490,30 @@ cpp/bin/       → local kernel build output (gitignored)
   search halo.  The block origin must be a common multiple of the vote, search
   and proposal factors.  Rotated ROIs and non-`uint8` inputs keep the older
   full-frame fallback.
+- **ShapeMatch gradients** -> `run()` does not build a full-ROI float32
+  gradient pair.  `_gradient_block` computes `cv2.spatialGradient` on the
+  candidate window plus a 1 px halo (exact integer Sobel on `uint8`; float
+  Sobel rounds by row length, so float inputs crop the full pair).
+  `_prefer_full_gradients` keeps the shared full-ROI pair when the per
+  candidate windows add up to the ROI - the usual case for a template that
+  fills its search area - so large-template jobs keep the historical path.
+  The pre-gate scores every proposal in one native `shape_match_score` call.
+- **HMI script tracing** -> `HMIProject.run_slot` suspends `sys.settrace()`
+  around `slot.run()` and restores it in `finally`; the script tracer must
+  never follow the workflow tools.  `TraceDebugger` only counts frames it
+  actually traces (returning None from a `call` event emits no `return`), so
+  the depth cannot grow without bound, and it resolves breakpoints per file
+  without building a set union on every line.
+- **ONNX sessions** -> `core/onnx_session.py` caches one
+  `InferenceSession` per model path.  The classifier preload, the classifier
+  engine and the three anomaly backbones share it; `session.run()` is
+  thread-safe, but session options must never be mutated after creation.
+- **Viewer caches** -> `ImageViewer.set_image` reuses the `QPixmap` when the
+  pixel buffer and the depth display options are unchanged (a new
+  `VisionImage` wrapping the same array only updates overlays and the ROI).
+  `Viewer3D.set_data` ignores identical `points`/`colors` objects, keeping
+  the camera and the VBOs; HeightBlobs also preserves the camera for an
+  unchanged cloud.
 - **ShapeMatch compact settings panel** -> the left content minimum is ~228 px
   (was ~670).  The Search/Training tabs use two-column field grids; the preview
   is 180 px and the old saved splitter width is reset once through
@@ -684,7 +708,14 @@ no cross-compilation.
 - **Docs**: `docs/OVERLAYS.md` owns the overlay ownership/propagation rules;
   `ARCHITECTURE.md` is the reference for endpoints, formats and config keys.
   Workflow order is an ordered pipeline (see the pitfall above).
-- Latest verification: `1035 passed, 11 skipped, 3 xfailed`; the 16 failures
+- **Performance audit 2026-11-24, batches A-E are implemented**: exact
+  OpenCV paths and the point-cloud bbox (A); HeightBlobs, calipers, RANSAC
+  and Histogram plus the plane ROI rotation cache (B); ShapeMatch local
+  gradients and the batched pre-gate (C); HMI trace suspension and the ONNX
+  session cache (D); viewer pixmap/VBO caches (E).  1005-frame ShapeMatch A/B
+  is bit-identical for both a large and a small training ROI, and the
+  TemplateMatch gate rows are identical.
+- Latest verification: `1093 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /
@@ -692,10 +723,10 @@ no cross-compilation.
   translation and 7 scale rows (both reference-limited).  Synthetic ShapeMatch
   matrix: 0.008 px / 0.021 deg / 0.0002 scale std.  Geometry 60.7 ms vs
   TemplateMatch 406.5 ms.
-- Next work: implement `plans/performance-audit-2026-11-24.md` (batch A:
-  Image Calculator, Histogram, non-gray color conversions, safe cleanups and
-  UI caches); review frames `0867` and `0957` (>5 px) and the TemplateMatch
-  scale reference (always 1.0); validate Beckhoff ADS and Siemens S7 on real
-  hardware; run `docs/SMOKE_TEST.md` on release hardware.
+- Next work: rebuild the standalone bundle (the local one predates batches
+  A-E) and run `scripts/smoke_standalone.py`; review frames `0867` and `0957`
+  (>5 px) and the TemplateMatch scale reference (always 1.0); validate
+  Beckhoff ADS and Siemens S7 on real hardware; run `docs/SMOKE_TEST.md` on
+  release hardware.
 - Resume with `git pull origin dev`, `pip install -e ".[dev,plc,protocols]"`
   and `pytest -q --ignore=tests/test_trainer_equivalence.py`.

@@ -260,6 +260,9 @@ class ImageViewer(QGraphicsView):
         self._show_overlays = False
         self._overlay_primitives = []
         self._pixmap_ready = False
+        self._pixmap_source = None
+        self._pixmap_display_key = None
+        self._pixmap_is_vision = False
         self._stroke_active = False
         self._brush_cursor = None
         # Scale between original image pixels and on-screen (downsampled) pixels.
@@ -407,6 +410,9 @@ class ImageViewer(QGraphicsView):
         if img is None:
             self.pixmap_item.setPixmap(QPixmap())
             self._current_image_shape = None
+            self._pixmap_source = None
+            self._pixmap_display_key = None
+            self._pixmap_is_vision = False
             self._overlay_primitives = self._build_overlay_cache()
             self.roi_rect_item.hide()
             return
@@ -424,6 +430,22 @@ class ImageViewer(QGraphicsView):
                 "vmin": None,
                 "vmax": None,
             }
+
+        # A pipeline run wraps the same pixel buffer in a new VisionImage to
+        # add its own overlays.  Reuse the pixmap when the buffer and the
+        # depth display options are unchanged; only the overlays/ROI differ.
+        display_key = self._depth_display_key(depth_display)
+        if (
+            self._pixmap_source is img
+            and self._pixmap_display_key == display_key
+            and self._pixmap_is_vision is is_vision_img
+        ):
+            self._overlay_primitives = self._build_overlay_cache()
+            self._apply_roi()
+            self.viewport().update()
+            return
+
+        source = img
 
         # Downsample very large images BEFORE colormap/processing. The working image
         # stays full-res; only the on-screen pixmap is reduced to keep UI responsive.
@@ -515,6 +537,28 @@ class ImageViewer(QGraphicsView):
                 QTimer.singleShot(100, self.fit_in_view)
                 
         self._current_image_shape = img.shape
+        self._pixmap_source = source
+        self._pixmap_display_key = display_key
+        self._pixmap_is_vision = is_vision_img
+
+    @staticmethod
+    def _depth_display_key(depth_display):
+        """Hashable description of the depth display options (or None)."""
+        if not depth_display:
+            return None
+        try:
+            return (
+                bool(depth_display.get("use_colormap", True)),
+                str(depth_display.get("colormap", "TURBO")),
+                None
+                if depth_display.get("vmin") is None
+                else float(depth_display["vmin"]),
+                None
+                if depth_display.get("vmax") is None
+                else float(depth_display["vmax"]),
+            )
+        except (TypeError, ValueError, KeyError):
+            return repr(depth_display)
 
     def _display_to_original_rect(self, rect_f):
         """Convert on-screen (possibly downsampled) rect to original image coords."""

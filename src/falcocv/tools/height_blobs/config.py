@@ -463,12 +463,28 @@ class HeightBlobs3DConfig(QWidget):
             colors = cloud.get("colors")
         if colors is None or len(colors) != len(points):
             colors = np.full((len(points), 3), 180, dtype=np.uint8)
+
+        # Preserve the camera when the point cloud buffer is unchanged (an
+        # ROI/parameter edit): set_data() skips the upload, and restoring the
+        # camera here also covers a new array wrapping the same cloud.
+        cloud_id = id(points)
+        reset_cam = cloud_id != getattr(self, "_last_cloud_id", None)
+        self._last_cloud_id = cloud_id
+        if not reset_cam:
+            saved_target = self.viewer3d.camera.target.copy()
+            saved_distance = self.viewer3d.camera.distance
+
         self.viewer3d.set_data(
             points,
             colors,
             bbox_center=cloud.get("bbox_center"),
             bbox_size=cloud.get("bbox_size"),
         )
+
+        if not reset_cam:
+            self.viewer3d.camera.target = saved_target
+            self.viewer3d.camera.distance = saved_distance
+
         self.roi_editor._update_viewer_3d_roi()
 
     def on_config_closed(self):
