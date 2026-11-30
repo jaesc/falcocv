@@ -168,8 +168,14 @@ class TraceDebugger:
         if not self._active:
             return None
         if event == 'call':
-            self._depth += 1
             in_script = (frame.f_code.co_filename in self._script_filenames)
+            if self._step_mode == "continue" and not in_script:
+                # Returning None leaves this frame untraced, so it will not
+                # emit a 'return' event.  The depth counter must not grow for
+                # frames that are not traced (the HMI script calls the whole
+                # workflow while the tracer is installed).
+                return None
+            self._depth += 1
             if self._step_mode == "step_into":
                 if in_script:
                     self._frame = frame
@@ -179,12 +185,6 @@ class TraceDebugger:
                     self._step_mode = "step_over"
                     self._step_over_depth = self._depth - 1
                     self._step_over_start_line = self._last_line
-            elif self._step_mode == "step_over":
-                pass
-
-            if self._step_mode == "continue" and not in_script:
-                return None
-
             return self._trace_func
         elif event == 'return':
             self._depth -= 1
@@ -195,25 +195,29 @@ class TraceDebugger:
             return self._trace_func
         elif event == 'line':
             self._last_event_call = False
-            ln = frame.f_lineno
             fn = frame.f_code.co_filename
-            in_script = (fn in self._script_filenames)
-            if in_script:
-                if self._step_mode == "step_over":
-                    d = getattr(self, '_step_over_depth', self._depth)
-                    if self._depth <= d and ln != self._step_over_start_line:
-                        self._frame = frame
-                        self._pause(frame)
-                        return self._trace_func
-                if self._step_mode == "step_into":
+            if fn not in self._script_filenames:
+                return self._trace_func
+            ln = frame.f_lineno
+            if self._step_mode == "step_over":
+                d = getattr(self, '_step_over_depth', self._depth)
+                if self._depth <= d and ln != self._step_over_start_line:
                     self._frame = frame
                     self._pause(frame)
                     return self._trace_func
-            if self._step_mode == "continue" and in_script:
-                bps = self._breakpoints.get(fn, set())
-                bps |= self.get_breakpoints_for_file(fn)
-                bps |= self.get_breakpoints()
-                if ln in bps:
+            if self._step_mode == "step_into":
+                self._frame = frame
+                self._pause(frame)
+                return self._trace_func
+            if self._step_mode == "continue":
+                static = self._breakpoints.get(fn)
+                if static is not None and ln in static:
+                    self._frame = frame
+                    self._pause(frame)
+                elif (
+                    ln in self.get_breakpoints_for_file(fn)
+                    or ln in self.get_breakpoints()
+                ):
                     self._frame = frame
                     self._pause(frame)
             return self._trace_func

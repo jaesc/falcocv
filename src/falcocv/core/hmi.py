@@ -2,6 +2,7 @@ import copy
 import datetime
 import json
 import os
+import sys
 import threading
 import time as _time
 import uuid
@@ -386,7 +387,18 @@ class HMIProject:
                 if self._script_stop.is_set():
                     return
                 slot.engine_context = self.context
-                slot.run(advance=advance)
+                # The HMI script runs under sys.settrace().  Tracing must not
+                # follow the workflow into every tool frame: a running job
+                # would pay the tracer on every Python call.  Python Script
+                # tools install and restore their own tracer.
+                previous_trace = sys.gettrace()
+                if previous_trace is not None:
+                    sys.settrace(None)
+                try:
+                    slot.run(advance=advance)
+                finally:
+                    if previous_trace is not None:
+                        sys.settrace(previous_trace)
                 return
 
     def load_all_jobs(self):
@@ -756,11 +768,16 @@ class HMIProject:
 
         self._debugger = TraceDebugger()
         sd = os.path.abspath(source_dir)
-        self._debugger.get_breakpoints_for_file = (
-            lambda fn: self._hmi_breakpoints.get(
-                os.path.relpath(fn, sd).replace("\\", "/"), set()
-            )
-        )
+        rel_cache: dict[str, str] = {}
+
+        def _breakpoints_for(fn):
+            rel = rel_cache.get(fn)
+            if rel is None:
+                rel = os.path.relpath(fn, sd).replace("\\", "/")
+                rel_cache[fn] = rel
+            return self._hmi_breakpoints.get(rel, set())
+
+        self._debugger.get_breakpoints_for_file = _breakpoints_for
         self._debugger.paused.connect(self._emit_debug_paused)
         self._debugger.resumed.connect(self._emit_debug_resumed)
 

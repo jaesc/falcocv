@@ -1,9 +1,9 @@
 import os
 import numpy as np
 import cv2
-import onnxruntime as ort
 from .projection import ProjectionHead
 from .classifier_memory import ClassifierMemoryBank
+from falcocv.core.onnx_session import get_session
 
 
 _MODEL_PATH = None
@@ -23,18 +23,15 @@ def _get_model_path() -> str:
 def preload_classifier_model() -> bool:
     """Preload the classifier backbone ONNX model at startup.
     
-    Safe to call early — returns False if model file doesn't exist.
+    Safe to call early — returns False if model file doesn't exist.  The
+    session stays in the process-wide cache so the first inference does not
+    pay for it again.
     """
     path = _get_model_path()
     if not os.path.exists(path):
         return False
-    opts = ort.SessionOptions()
-    opts.inter_op_num_threads = 1
-    opts.intra_op_num_threads = 4
-    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     try:
-        ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+        get_session(path)
         return True
     except Exception:
         return False
@@ -59,14 +56,7 @@ class ClassifierInferenceEngine:
         path = _get_model_path()
         if not os.path.exists(path):
             raise FileNotFoundError(f"ONNX model not found: {path}")
-        opts = ort.SessionOptions()
-        opts.inter_op_num_threads = 1
-        opts.intra_op_num_threads = 4
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        self._session = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
-        self._input_name = self._session.get_inputs()[0].name
-        self._output_name = self._session.get_outputs()[0].name
+        self._session, self._input_name, self._output_name = get_session(path)
 
     def _preprocess(self, image: np.ndarray) -> np.ndarray:
         h, w = image.shape[:2]

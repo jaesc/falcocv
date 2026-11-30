@@ -3,8 +3,9 @@
 import os
 import numpy as np
 import cv2
-import onnxruntime as ort
 from pathlib import Path
+
+from falcocv.core.onnx_session import get_session
 
 _MODEL_PATH = None
 
@@ -37,16 +38,9 @@ class PatchBackbone:
                 f"ONNX model not found at {_MODEL_PATH}. "
                 "Run scripts/export_resnet_layer3.py to generate it."
             )
-        opts = ort.SessionOptions()
-        opts.inter_op_num_threads = 1
-        opts.intra_op_num_threads = 4
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        self._session = ort.InferenceSession(
-            _MODEL_PATH, sess_options=opts, providers=["CPUExecutionProvider"]
+        self._session, self._input_name, self._output_name = get_session(
+            _MODEL_PATH
         )
-        self._input_name = self._session.get_inputs()[0].name
-        self._output_name = self._session.get_outputs()[0].name
 
     def preprocess(self, image: np.ndarray) -> np.ndarray:
         """Resize to target size with letterbox and ImageNet-normalize."""
