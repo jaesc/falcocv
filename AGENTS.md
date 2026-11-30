@@ -611,13 +611,15 @@ no cross-compilation.
   no page; the dialog has a search box and `page:<key>` internal links.
 - ShapeMatch performance history: `docs/shape_match_perf_log.md`.
 
-## Current handoff (2026-11-20)
+## Current handoff (2026-11-30)
 
-- `1.3.2` is the current release (tag `v1.3.2`); `main` and `dev` continue
+- `1.3.3` is the current release (tag `v1.3.3`); `main` and `dev` continue
   from it.  `1.3.0` was published to PyPI but its Windows standalone bundle
   was missing the native kernel, so it was superseded.  `1.3.2` tracks edits
-  made inside a Block as unsaved.  `dev` continues as the active development
-  branch.
+  made inside a Block as unsaved.  `1.3.3` adds the Fixture Overlay
+  X/Y/Angle composition, the Pixel Map transfer-curve filter, Depth Range
+  Loader dirty tracking and the 360 px record selector.  `dev` continues as
+  the active development branch.
 - **Release automation** -> `.github/workflows/release.yml` runs on `v*` tags.
   It builds CPython 3.13 wheels, the sdist, the Windows standalone
   installer/ZIP and the Linux AppImage/ZIP, publishes to PyPI, writes
@@ -655,14 +657,17 @@ no cross-compilation.
 - **Docs**: `docs/OVERLAYS.md` owns the overlay ownership/propagation rules;
   `ARCHITECTURE.md` is the reference for endpoints, formats and config keys.
   Workflow order is an ordered pipeline (see the pitfall above).
-- Latest verification: `893 passed, 8 skipped, 3 xfailed`; the 39-frame
-  depth job finds 39/39 true detections with no false
-  positives.  The 1005-frame geometry-vs-TemplateMatch gate: 0 lost/extra,
-  max 5.535 px / 1.162 deg / 2.065 % scale; the strict 5 px / 2 deg / 1.5 %
-  gate still fails on 2 translation and 7 scale rows (both reference-limited).
-  Synthetic ShapeMatch matrix: 0.008 px / 0.021 deg / 0.0002 scale std.
-  Geometry 60.7 ms vs TemplateMatch 406.5 ms.
-- Next work: review frames `0867` and `0957` (>5 px) and the TemplateMatch
+- Latest verification: `1035 passed, 11 skipped, 3 xfailed`; the 16 failures
+  are the environment's missing `zbar` library.  The 39-frame depth job finds
+  39/39 true detections with no false positives.  The 1005-frame
+  geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /
+  2.065 % scale; the strict 5 px / 2 deg / 1.5 % gate still fails on 2
+  translation and 7 scale rows (both reference-limited).  Synthetic ShapeMatch
+  matrix: 0.008 px / 0.021 deg / 0.0002 scale std.  Geometry 60.7 ms vs
+  TemplateMatch 406.5 ms.
+- Next work: implement `plans/performance-audit-2026-11-24.md` (batch A:
+  Image Calculator, Histogram, non-gray color conversions, safe cleanups and
+  UI caches); review frames `0867` and `0957` (>5 px) and the TemplateMatch
   scale reference (always 1.0); validate Beckhoff ADS and Siemens S7 on real
   hardware; run `docs/SMOKE_TEST.md` on release hardware.
 - Resume with `git pull origin dev`, `pip install -e ".[dev,plc,protocols]"`
