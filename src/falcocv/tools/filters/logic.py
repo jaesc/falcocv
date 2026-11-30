@@ -255,6 +255,9 @@ def apply_filter(img, ftype, params):
 
         if mode == "angle":
             g = cv2.normalize(g + 180, None, 0, 255, cv2.NORM_MINMAX)
+        elif mode == "magnitude":
+            # cv2.magnitude is already non-negative; np.abs only added a copy.
+            g = cv2.normalize(g, None, 0, 255, cv2.NORM_MINMAX)
         else:
             g = cv2.normalize(np.abs(g), None, 0, 255, cv2.NORM_MINMAX)
         g = g.astype(np.uint8)
@@ -359,25 +362,23 @@ def apply_filter(img, ftype, params):
             return img
         if len(img.shape) < 3:
             return img
-        b, g, r = cv2.split(img)
-        if mode == "red":
-            return cv2.cvtColor(r, cv2.COLOR_GRAY2BGR)
-        if mode == "green":
-            return cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
         if mode == "blue":
-            return cv2.cvtColor(b, cv2.COLOR_GRAY2BGR)
-        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        h, s, v = cv2.split(hsv)
-        if mode == "hue":
-            return cv2.cvtColor(h, cv2.COLOR_GRAY2BGR)
-        if mode == "sat":
-            return cv2.cvtColor(s, cv2.COLOR_GRAY2BGR)
-        if mode == "val":
-            return cv2.cvtColor(v, cv2.COLOR_GRAY2BGR)
+            return cv2.cvtColor(cv2.extractChannel(img, 0), cv2.COLOR_GRAY2BGR)
+        if mode == "green":
+            return cv2.cvtColor(cv2.extractChannel(img, 1), cv2.COLOR_GRAY2BGR)
+        if mode == "red":
+            return cv2.cvtColor(cv2.extractChannel(img, 2), cv2.COLOR_GRAY2BGR)
+        if mode in ("hue", "sat", "val"):
+            hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+            channel = {"hue": 0, "sat": 1, "val": 2}[mode]
+            return cv2.cvtColor(
+                cv2.extractChannel(hsv, channel), cv2.COLOR_GRAY2BGR
+            )
         if mode == "lightness":
             hls = cv2.cvtColor(img, cv2.COLOR_BGR2HLS)
-            l_ch = hls[:, :, 1]
-            return cv2.cvtColor(l_ch, cv2.COLOR_GRAY2BGR)
+            return cv2.cvtColor(
+                cv2.extractChannel(hls, 1), cv2.COLOR_GRAY2BGR
+            )
         return img
 
     if ftype == "invert":

@@ -589,7 +589,7 @@ class TemplateMatch(BaseTool):
             roi_raw = self._range_to_gray(
                 roi_raw, float(vmin), float(vmax), fast=True
             )
-        search_gray = cv2.cvtColor(roi_raw, cv2.COLOR_BGR2GRAY) if roi_raw.ndim == 3 else roi_raw.copy()
+        search_gray = cv2.cvtColor(roi_raw, cv2.COLOR_BGR2GRAY) if roi_raw.ndim == 3 else roi_raw
         search_pyr = [search_gray]
         for _ in range(levels - 1): search_pyr.append(cv2.pyrDown(search_pyr[-1]))
 

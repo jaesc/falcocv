@@ -148,12 +148,6 @@ class PlaneFitter(BaseTool):
         normal, distance, edge_on = normalize_plane(normal, distance)
         normal = np.asarray(normal, dtype=np.float32)
 
-        selected_indices = np.asarray(output["selected_indices"], dtype=np.int64)
-        inlier_mask_sel = np.asarray(output["inlier_mask"], dtype=bool)
-        full_inlier_mask = np.zeros(len(points), dtype=bool)
-        if len(selected_indices) == len(inlier_mask_sel):
-            full_inlier_mask[selected_indices] = inlier_mask_sel
-
         polygon_2d = output.get("polygon_2d")
 
         # Validate polygon coordinates — NaN/Inf would crash overlay rendering.

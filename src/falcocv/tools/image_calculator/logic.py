@@ -125,6 +125,25 @@ def _op_summary(op):
     return " | ".join(parts)
 
 
+#: Exact ``a * b / 255`` lookup used by the Multiply operation.  Building the
+#: table with the same float64 expression as the previous implementation keeps
+#: the truncation behaviour bit-for-bit identical while avoiding a full-image
+#: float64 pass.
+_MULTIPLY_LUT = None
+
+
+def _multiply_lut():
+    global _MULTIPLY_LUT
+    if _MULTIPLY_LUT is None:
+        values = np.arange(65536, dtype=np.float64)
+        left = values // 256
+        right = values % 256
+        _MULTIPLY_LUT = np.clip(
+            left * right / 255.0, 0, 255
+        ).astype(np.uint8)
+    return _MULTIPLY_LUT
+
+
 def _apply_op(img_a, img_b, op_type, params):
     if img_a is None:
         return None
@@ -133,19 +152,22 @@ def _apply_op(img_a, img_b, op_type, params):
     if not isinstance(a, np.ndarray):
         return None
 
-    a = a.astype(np.uint8)
+    if a.dtype != np.uint8:
+        a = a.astype(np.uint8)
 
     if op_type == "bitwise_not":
         return cv2.bitwise_not(a)
 
     if op_type == "add_constant":
         val = int(params.get("value", 0))
-        return np.clip(a.astype(np.int32) + val, 0, 255).astype(np.uint8)
+        return cv2.add(a, val)
 
     if op_type == "multiply_constant":
-        val = params.get("value", 1.0)
-        result = a.astype(np.float64) * val
-        return np.clip(result, 0, 255).astype(np.uint8)
+        val = float(params.get("value", 1.0))
+        lut = np.clip(
+            np.arange(256, dtype=np.float64) * val, 0, 255
+        ).astype(np.uint8)
+        return cv2.LUT(a, lut)
 
     if img_b is None:
         return a
@@ -153,7 +175,8 @@ def _apply_op(img_a, img_b, op_type, params):
     b = img_b if isinstance(img_b, np.ndarray) else img_b.data if hasattr(img_b, "data") else img_b
     if not isinstance(b, np.ndarray):
         return a
-    b = b.astype(np.uint8)
+    if b.dtype != np.uint8:
+        b = b.astype(np.uint8)
 
     if a.shape[:2] != b.shape[:2]:
         b = cv2.resize(b, (a.shape[1], a.shape[0]))
@@ -169,19 +192,20 @@ def _apply_op(img_a, img_b, op_type, params):
             a = cv2.cvtColor(a, cv2.COLOR_GRAY2BGR) if a.shape[2] == 1 else a[:, :, :3]
 
     if op_type == "add":
-        return np.clip(a.astype(np.float64) + b.astype(np.float64), 0, 255).astype(np.uint8)
+        return cv2.add(a, b)
 
     if op_type == "subtract":
         reverse = params.get("reverse", False)
         if reverse:
-            return np.clip(b.astype(np.float64) - a.astype(np.float64), 0, 255).astype(np.uint8)
-        return np.clip(a.astype(np.float64) - b.astype(np.float64), 0, 255).astype(np.uint8)
+            return cv2.subtract(b, a)
+        return cv2.subtract(a, b)
 
     if op_type == "abs_diff":
-        return np.clip(np.abs(a.astype(np.float64) - b.astype(np.float64)), 0, 255).astype(np.uint8)
+        return cv2.absdiff(a, b)
 
     if op_type == "multiply":
-        return np.clip(a.astype(np.float64) * b.astype(np.float64) / 255.0, 0, 255).astype(np.uint8)
+        index = (a.astype(np.uint16) << 8) | b.astype(np.uint16)
+        return _multiply_lut()[index]
 
     if op_type == "divide":
         scale = params.get("scale", 1.0)
@@ -290,7 +314,7 @@ class ImageCalculatorTool(BaseTool):
             h_img, w_img = raw_a.shape[:2]
             x, y, w, h = 0, 0, w_img, h_img
             a = 0
-            working = raw_a.copy()
+            working = raw_a
 
         # If raw_b exists, resize it to match working (ROI) size
         if raw_b is not None:

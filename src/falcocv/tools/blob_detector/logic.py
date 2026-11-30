@@ -120,7 +120,7 @@ class BlobDetector(BaseTool):
         ax, ay, aw, ah = roi["ax"], roi["ay"], roi["aw"], roi["ah"]
 
         # 1. Pre-processing
-        gray = cv2.cvtColor(roi_src, cv2.COLOR_BGR2GRAY) if len(roi_src.shape) == 3 else roi_src.copy()
+        gray = cv2.cvtColor(roi_src, cv2.COLOR_BGR2GRAY) if len(roi_src.shape) == 3 else roi_src
 
         # 2. Thresholding
         thresh_type = cv2.THRESH_BINARY
@@ -139,7 +139,6 @@ class BlobDetector(BaseTool):
         # clamped image box (rotated ROIs, or ROIs crossing an image edge),
         # so compositing it with a plain slice raises a shape mismatch.
         mask_full = self._composite_binary_mask(binary, roi)
-        self.outputs["binary mask"] = VisionImage(mask_full)
 
         # 3. Find Contours
         # "Outer" keeps the historical RETR_EXTERNAL behaviour.  "Nested"
@@ -178,7 +177,10 @@ class BlobDetector(BaseTool):
                     else:
                         cx, cy = float(ax), float(ay)
                 else:
-                    cnt_offset = cnt + [ax, ay]
+                    if ax or ay:
+                        cnt_offset = cnt + [ax, ay]
+                    else:
+                        cnt_offset = cnt
                     M = cv2.moments(cnt)
                     if M["m00"] != 0:
                         cx = M["m10"] / M["m00"] + ax

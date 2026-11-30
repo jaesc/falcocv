@@ -34,10 +34,9 @@ def _intensity_colors(intensity, colormap):
     from falcocv.core.depth_viz import resolve_colormap_id
     intensity = np.asarray(intensity, dtype=np.float32)
     count = len(intensity)
-    colors = np.zeros((count, 3), dtype=np.uint8)
     cmap_id = resolve_colormap_id(str(colormap))
     if count == 0 or cmap_id < 0:
-        return colors
+        return np.zeros((count, 3), dtype=np.uint8)
     lo = float(intensity.min())
     hi = float(intensity.max())
     span = hi - lo
@@ -158,12 +157,21 @@ def ensure_pointcloud_data(vimg, target_points=1_000_000, zero_as_invalid=True):
     x_res, y_res, z_res, z_offset = calib
     cloud = generate_pointcloud(
         vimg.data, x_res, y_res, z_res, z_offset, target_points,
-        zero_as_invalid, colormap="", compute_bbox=False,
+        zero_as_invalid, colormap="", compute_bbox=True,
     )
     vimg._3d_data = {
         "points": np.asarray(cloud["points"], dtype=np.float32),
         "intensity": np.asarray(cloud["intensity"], dtype=np.float32),
+        # Colors are generated lazily by the 3D viewer.
         "colors": None,
+        "bbox_center": (
+            np.asarray(cloud["bbox_center"], dtype=np.float32)
+            if "bbox_center" in cloud else None
+        ),
+        "bbox_size": (
+            np.asarray(cloud["bbox_size"], dtype=np.float32)
+            if "bbox_size" in cloud else None
+        ),
     }
     vimg._3d_cache_key = cache_key
     vimg.metadata["_3d_target_points"] = target_points

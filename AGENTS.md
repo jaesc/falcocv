@@ -101,6 +101,16 @@ cpp/bin/       → local kernel build output (gitignored)
   untouched on float inputs so the depth cloud stays clean.  The editor
   (`tools/filters/pixel_map_editor.py`) only mutates the curve; the runtime
   never depends on how it was built.
+- **Exact image math** -> ImageCalculator `add`/`subtract`/`abs_diff`/
+  `add_constant` use OpenCV saturated ops (bit-exact).  `multiply` and
+  `multiply_constant` keep truncation through a 65536/256 LUT; do not replace
+  them with `cv2.multiply(scale=...)` or `convertScaleAbs`, which round.
+  Filters `color_conversion` uses `cv2.extractChannel` (same values as
+  `cv2.split`) and Sobel magnitude must not apply `np.abs` (`cv2.magnitude`
+  is already non-negative).
+- **Point-cloud bbox** -> `ensure_pointcloud_data` asks the native kernel for
+  `bbox_center`/`bbox_size` in the same OpenMP pass; it costs ~1 ms on 13 MP
+  and prevents the viewer from scanning the whole cloud in Python.
 - **Histogram on depth** → support float32/NaN with a finite min/max range;
   never call `np.iinfo` on a float dtype.
 - **Barcode Auto** → try the fast 1D path first (downscaled pyzbar, then
