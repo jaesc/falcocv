@@ -121,6 +121,13 @@ cpp/bin/       → local kernel build output (gitignored)
   original `base + u*Q + v*S` order so the float32 pixels stay bit-exact.
 - **RANSAC median** -> derive the median from the already sorted residuals;
   calling `np.median` again repeats a partition on every iteration.
+- **Histogram stats** -> integer `Auto` histograms have one bin per value, so
+  mean/std/min/max come from `hist` and match the image bit for bit.  Float
+  range images keep the exact finite-array stats: a 256-bin histogram shifts
+  the standard deviation by ~0.01 mm.
+- **plane_fit rotated ROIs** -> `ROI3D` stores precomputed `ca`/`sa`;
+  `point_in_roi_xy` runs once per cloud point and must never call
+  `std::cos`/`std::sin` inside that loop.
 - **Histogram on depth** → support float32/NaN with a finite min/max range;
   never call `np.iinfo` on a float dtype.
 - **Barcode Auto** → try the fast 1D path first (downscaled pyzbar, then

@@ -225,6 +225,9 @@ struct ROI3D {
     double cx, cy;
     double sx, sy;
     double angle;
+    // Precomputed rotation of ``angle`` (radians): point_in_roi_xy() is called
+    // once per cloud point, so the trig must not run inside that loop.
+    double ca, sa;
     double z_min, z_max;
     bool auto_z;
 };
@@ -234,12 +237,10 @@ static bool point_in_roi_xy(double x, double y, const ROI3D& r) {
         return (x >= r.cx - r.sx * 0.5 && x <= r.cx + r.sx * 0.5 &&
                 y >= r.cy - r.sy * 0.5 && y <= r.cy + r.sy * 0.5);
     }
-    const double a_rad = r.angle * 3.14159265358979323846 / 180.0;
-    const double ca = std::cos(a_rad), sa = std::sin(a_rad);
     const double dx = x - r.cx;
     const double dy = y - r.cy;
-    const double lx = dx * ca + dy * sa;
-    const double ly = -dx * sa + dy * ca;
+    const double lx = dx * r.ca + dy * r.sa;
+    const double ly = -dx * r.sa + dy * r.ca;
     return (std::abs(lx) <= r.sx * 0.5 && std::abs(ly) <= r.sy * 0.5);
 }
 
@@ -548,6 +549,10 @@ py::dict plane_fit_impl(py::dict input) {
                 r.sx = w * scale_x;
                 r.sy = h * scale_y;
                 r.angle = -a_deg;
+                const double a_rad =
+                    r.angle * 3.14159265358979323846 / 180.0;
+                r.ca = std::cos(a_rad);
+                r.sa = std::sin(a_rad);
                 r.z_min = get_double(e, "z_min", 0.0);
                 r.z_max = get_double(e, "z_max", 1.0);
                 r.auto_z = (r.z_min == 0.0 && r.z_max == 1.0);
@@ -560,6 +565,8 @@ py::dict plane_fit_impl(py::dict input) {
         r.cx = r.cy = 0.0;
         r.sx = r.sy = std::numeric_limits<double>::max();
         r.angle = 0.0;
+        r.ca = 1.0;
+        r.sa = 0.0;
         r.z_min = -std::numeric_limits<double>::max();
         r.z_max = std::numeric_limits<double>::max();
         r.auto_z = false;

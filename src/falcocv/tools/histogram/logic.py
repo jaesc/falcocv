@@ -57,13 +57,15 @@ class HistogramTool(BaseTool):
 
         gray = cv2.cvtColor(roi_src, cv2.COLOR_BGR2GRAY) if roi_src.ndim == 3 else roi_src
 
+        # Finite values are reused by the histogram source and the stats walk.
+        finite = gray[np.isfinite(gray)] if gray.dtype.kind == "f" else None
+
         # Determine number of bins and range
         float_range = None
         if self.params["bin_mode"] == "Auto":
             if gray.dtype.kind == "f":
-                finite = gray[np.isfinite(gray)]
-                lo = float(finite.min()) if finite.size else 0.0
-                hi = float(finite.max()) if finite.size else 1.0
+                lo = float(finite.min()) if finite is not None and finite.size else 0.0
+                hi = float(finite.max()) if finite is not None and finite.size else 1.0
                 if hi <= lo:
                     hi = lo + 1.0
                 bins = 256
@@ -91,19 +93,51 @@ class HistogramTool(BaseTool):
             bins = self.params["num_bins"]
             hist_range = [0, 256]  # Assuming 8-bit for fixed mode
 
-        # Compute histogram first so we can derive median from it
-        hist_src = np.nan_to_num(gray, nan=0.0) if gray.dtype.kind == "f" else gray
+        # Compute histogram first so we can derive median from it.  Float
+        # range images keep the historical NaN->0 binning for the plot, but
+        # skip the full copy when every pixel is finite.
+        if gray.dtype.kind == "f":
+            if finite is not None and finite.size == gray.size:
+                hist_src = gray
+            else:
+                hist_src = np.nan_to_num(gray, nan=0.0)
+        else:
+            hist_src = gray
         hist = cv2.calcHist([hist_src], [0], None, [bins], hist_range)
         hist = np.squeeze(hist)
 
-        # Compute statistics
-        stats_src = gray[np.isfinite(gray)] if gray.dtype.kind == "f" else gray
-        if stats_src.size == 0:
-            stats_src = np.zeros(1, dtype=gray.dtype)
-        mean_val = np.mean(stats_src)
-        std_val = np.std(stats_src)
-        min_val = np.min(stats_src)
-        max_val = np.max(stats_src)
+        # Compute statistics.  Integer images with one bin per value can use
+        # the histogram directly: the bin index is the pixel value.
+        exact_bins = (
+            gray.dtype.kind in "ui"
+            and self.params["bin_mode"] == "Auto"
+            and hist_range[0] == 0
+            and int(hist_range[1]) == bins
+        )
+        if exact_bins:
+            counts = hist.astype(np.float64)
+            total = float(counts.sum())
+            values = np.arange(bins, dtype=np.float64)
+            nonzero = np.flatnonzero(counts)
+            if total > 0.0:
+                mean_val = float(np.dot(counts, values) / total)
+                deltas = values - mean_val
+                std_val = float(
+                    np.sqrt(np.dot(counts, deltas * deltas) / total)
+                )
+            else:
+                mean_val = 0.0
+                std_val = 0.0
+            min_val = int(nonzero[0]) if nonzero.size else 0
+            max_val = int(nonzero[-1]) if nonzero.size else 0
+        else:
+            stats_src = finite if finite is not None else gray
+            if stats_src.size == 0:
+                stats_src = np.zeros(1, dtype=gray.dtype)
+            mean_val = np.mean(stats_src)
+            std_val = np.std(stats_src)
+            min_val = np.min(stats_src)
+            max_val = np.max(stats_src)
         # Fast median from cumulative histogram (O(bins)) instead of sorting O(n log n)
         cumsum = np.cumsum(hist.astype(np.int64))
         median_idx = np.searchsorted(cumsum, int(cumsum[-1]) // 2)
