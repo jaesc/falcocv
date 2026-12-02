@@ -498,6 +498,17 @@ cpp/bin/       → local kernel build output (gitignored)
   candidate windows add up to the ROI - the usual case for a template that
   fills its search area - so large-template jobs keep the historical path.
   The pre-gate scores every proposal in one native `shape_match_score` call.
+- **ShapeMatch edge source** -> when training falls back to the top-10 %
+  Sobel edges (`_model_canny_fallback`, Canny found fewer than 20 edges), the
+  scene, local, vote and edge-proposal maps must use the same fallback.  A
+  Canny-only scene map is empty on low-contrast range images (e.g. a depth
+  part compressed to 0..112 with thresholds 50/150), so the distance term
+  scores 0 at the correct pose and the solver abandons it.
+- **ShapeMatch pre-gate coordinates** -> `_candidate_geometry_batch` scores
+  candidates in the search-view frame: the centre is
+  `candidate * search_scale + origin` and only the model is rescaled.
+  Dividing the centre by the view factor evaluates the score at the wrong
+  position and breaks templates whose search factor is greater than 1.
 - **HMI script tracing** -> `HMIProject.run_slot` suspends `sys.settrace()`
   around `slot.run()` and restores it in `finally`; the script tracer must
   never follow the workflow tools.  `TraceDebugger` only counts frames it

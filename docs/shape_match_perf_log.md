@@ -1012,6 +1012,28 @@ changing core count heuristics, or changing runtime edge/factor hypotheses.
   shared pair for the pre-refine score, and `_prefer_full_gradients` keeps
   that historical path.
 
+## Canny fallback in the search scene (2026-12-02)
+
+- A range-image job (1576x1742 template on a 20000x4096 depth frame) trained
+  with the Canny -> top-10 % Sobel fallback (`_model_canny_fallback=True`,
+  Canny count 0).  The run still built scene/local edges with Canny 50/150,
+  which found no edges at the model points: the distance score at the correct
+  pose was 0.000 while gradient alignment was 0.999, so the solver drifted to
+  a rotated/deformed pose.
+- Scene, local, vote and edge-proposal maps now use the same fallback as
+  training.  The same job recovers the training pose: angle 0.007 deg,
+  scale 1.0, score 0.99995.
+- The geometry pre-gate also evaluated candidates at
+  `centre / view_factor`; with search factor 8 the true candidate scored
+  0.039 instead of 0.962.  The centre is now passed in view coordinates and
+  only the model is rescaled.
+- Reconstructed 1005-frame gate (764x608 template), before -> after the
+  pre-gate fix: 0 lost / 0 extra in both; median 0.928 -> 0.923 px, p90
+  2.093 -> 2.079, p99 3.499 -> 3.435, max 14.386 -> 6.687 px.  Scale rows
+  over 1.5 % moved from 13 to 17 because the TemplateMatch reference reports
+  exactly 1.0 while the edge score prefers 0.98-0.99 (the known
+  reference-limited scale rows); the strict gate already failed on those.
+
 ## Privacy
 
 This document contains only aggregated timings, counts and parameter values. It

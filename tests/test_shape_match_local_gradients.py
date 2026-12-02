@@ -145,14 +145,26 @@ def test_pre_gate_batch_matches_single_candidate_scores():
         candidates, gx, gy, search_map, -30.0, 30.0, 0.9, 1.1
     )
     singles = [
-        tool._alignment_score(
-            gx,
-            gy,
-            float(candidate["x"]) * scale_x + origin_x,
-            float(candidate["y"]) * scale_y + origin_y,
-            float(np.clip(candidate["angle"], -30.0, 30.0)),
-            float(np.clip(candidate["scale"], 0.9, 1.1)),
-            coordinate_scale=model_scale,
+        float(
+            tool._dt_score(
+                gx,
+                gy,
+                None,
+                np.array([
+                    float(candidate["x"]) * scale_x + origin_x
+                ]),
+                np.array([
+                    float(candidate["y"]) * scale_y + origin_y
+                ]),
+                np.array([
+                    float(np.clip(candidate["angle"], -30.0, 30.0))
+                ]),
+                np.array([
+                    float(np.clip(candidate["scale"], 0.9, 1.1))
+                ]),
+                use_distance=False,
+                model_scale=model_scale,
+            )[0]
         )
         for candidate in candidates
     ]

@@ -1799,11 +1799,7 @@ class ShapeMatch(BaseTool):
             )
         else:
             template_edges = self._template_edges
-        scene_edges = cv2.Canny(
-            scene_gray,
-            int(self._model_edge_low),
-            int(self._model_edge_high),
-        )
+        scene_edges = self._edge_map(scene_gray)
         response = cv2.matchTemplate(
             scene_edges, template_edges, cv2.TM_CCOEFF_NORMED
         )
@@ -1909,11 +1905,34 @@ class ShapeMatch(BaseTool):
         factor = max(1, min_template // _VOTE_TARGET_TEMPLATE_PX)
         return max(1, min(_VOTE_MAX_FACTOR, factor))
 
+    def _fallback_edges(self, gray):
+        """Sobel top-percentile edges, matching the training fallback."""
+        gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+        mag = cv2.magnitude(gx, gy)
+        if mag.size == 0:
+            return np.zeros(gray.shape[:2], dtype=np.uint8)
+        threshold = float(np.percentile(mag, _CANNY_FALLBACK_PERCENTILE))
+        return ((mag >= threshold).astype(np.uint8) * 255)
+
+    def _edge_map(self, gray):
+        """Canny edges, or the same Sobel fallback used to train the model.
+
+        Training falls back to the top gradient percentile when Canny finds
+        too few edges.  The scene must use the same edge source; otherwise the
+        stored features sit on Sobel edges while the scene distance map is
+        built from a nearly empty Canny map and the solver abandons the
+        correct pose.
+        """
+        if self._model_canny_fallback:
+            return self._fallback_edges(gray)
+        return cv2.Canny(
+            gray, int(self._model_edge_low), int(self._model_edge_high)
+        )
+
     def _scene_edges(self, gray, cache):
         if cache[0] is None:
-            cache[0] = cv2.Canny(
-                gray, int(self._model_edge_low), int(self._model_edge_high)
-            )
+            cache[0] = self._edge_map(gray)
         return cache[0]
 
     # ------------------------------------------------------------------
@@ -2471,7 +2490,9 @@ class ShapeMatch(BaseTool):
         """Score coarse proposals with gradient alignment in one kernel call.
 
         The kernel evaluates every pose independently, so batching only saves
-        the per-call overhead and the repeated model rescaling.
+        the per-call overhead and the repeated model rescaling.  ``search_map``
+        already maps ROI coordinates into the search view: the centre is
+        passed as-is and only the model is rescaled.
         """
         if gx is None or gy is None or search_map is None:
             return [None for _ in candidates]
@@ -2485,12 +2506,8 @@ class ShapeMatch(BaseTool):
         angles = np.empty(count, dtype=np.float32)
         scales = np.empty(count, dtype=np.float32)
         for index, candidate in enumerate(candidates):
-            sx = float(candidate["x"]) * scale_x + origin_x
-            sy = float(candidate["y"]) * scale_y + origin_y
-            # Match _alignment_score(coordinate_scale=model_scale): the centre
-            # is divided by the same factor the model is scaled by.
-            cx[index] = sx / model_scale
-            cy[index] = sy / model_scale
+            cx[index] = float(candidate["x"]) * scale_x + origin_x
+            cy[index] = float(candidate["y"]) * scale_y + origin_y
             angles[index] = float(
                 np.clip(candidate["angle"], theta_start, theta_end)
             )
@@ -2727,11 +2744,19 @@ class ShapeMatch(BaseTool):
             )
             return gx, gy, dt, 0, 0
         local_gray = gray[top:bottom, left:right]
-        edges = cv2.Canny(
-            local_gray,
-            int(self._model_edge_low),
-            int(self._model_edge_high),
-        )
+        if self._model_canny_fallback:
+            # Reuse the full fallback map so the local distance map matches
+            # the edges the model was trained with; a local Canny would be
+            # empty on the same low-contrast range image.
+            edges = self._scene_edges(gray, edge_cache)[
+                top:bottom, left:right
+            ]
+        else:
+            edges = cv2.Canny(
+                local_gray,
+                int(self._model_edge_low),
+                int(self._model_edge_high),
+            )
         dt = cv2.distanceTransform(255 - edges, cv2.DIST_L2, 3)
         if gx is None:
             local_gx, local_gy = self._gradient_block(
@@ -3140,11 +3165,7 @@ class ShapeMatch(BaseTool):
         # orientation are only needed on Canny edge pixels, so avoid the full
         # ``cv2.magnitude`` pass on large ROIs.
         vote_gx, vote_gy = cv2.spatialGradient(vote_gray)
-        vote_edges = cv2.Canny(
-            vote_gray,
-            int(self._model_edge_low),
-            int(self._model_edge_high),
-        )
+        vote_edges = self._edge_map(vote_gray)
 
         # Public angle range: positive = clockwise in the image frame.  The
         # crop is straightened by ``roi_angle``, so the crop-relative range is
