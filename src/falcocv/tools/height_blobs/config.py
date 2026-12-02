@@ -192,6 +192,13 @@ class HeightBlobs3DConfig(QWidget):
         )
         return combo
 
+    def _update_centroid_mode(self):
+        tip = self.combo_centroid_mode.currentData() == "tip"
+        self.spin_tip_band.setEnabled(tip)
+        self.spin_tip_band.setToolTip(
+            "Only used in Tip band centroid mode" if not tip else ""
+        )
+
     def _build_params(self, parent_layout):
         plane = QGroupBox("Plane")
         plane_layout = QVBoxLayout(plane)
@@ -216,10 +223,24 @@ class HeightBlobs3DConfig(QWidget):
             "seed_height", -1000.0, 1000.0, 3, 0.05, " mm"
         )
         height_layout.addWidget(self._field("Seed height", self.spin_seed))
+        self.combo_centroid_mode = self._combo_field(
+            "centroid_mode",
+            [
+                ("blob", "Blob + max height"),
+                ("tip", "Tip band centroid"),
+            ],
+        )
+        height_layout.addWidget(
+            self._field("Result", self.combo_centroid_mode)
+        )
         self.spin_tip_band = self._double_spin(
             "tip_band", 0.0, 1000.0, 3, 0.01, " mm"
         )
         height_layout.addWidget(self._field("Tip band", self.spin_tip_band))
+        self.combo_centroid_mode.currentIndexChanged.connect(
+            self._update_centroid_mode
+        )
+        self._update_centroid_mode()
 
         self.spin_median = self._int_spin("median_px", 0, 9, width=110)
         self.spin_close = self._int_spin("close_px", 0, 20, width=110)
@@ -304,7 +325,7 @@ class HeightBlobs3DConfig(QWidget):
         visibility_layout.addWidget(self.chk_contours)
         self.chk_centroids = QCheckBox("Show Centroids")
         self.chk_centroids.setToolTip(
-            "Draw the blob centroid in 2D and the measured tip in 3D"
+            "Draw the blob centroid in 2D and the measured result point in 3D"
         )
         self.chk_centroids.setChecked(
             bool(self.tool.params.get("show_centroids", True))

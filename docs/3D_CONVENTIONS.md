@@ -49,6 +49,11 @@ algorithm. Existing saved ranges are not rewritten automatically; press
   `z = offset_z` (raw depth zero after calibration). A warning is emitted.
 - `direction="above"` measures +Z/up; `direction="below"` measures the other
   side. `h` is signed, so it is negative for `below`.
+- `centroid_mode="blob"` (default) reports the centroid of the whole region
+  and `h` = the signed maximum height (`dir * height_max`).  The 3D point is
+  the 3D centroid `(x, y, mean z)`.
+- `centroid_mode="tip"` reports the centroid and mean/median height of the
+  `tip_band` just below the extreme point, as in earlier versions.
 - Coordinates follow **calibration first, fixture second**:
   - `x/y` are calibrated world millimetres; when the input image has a
     fixture, X/Y are corrected by the fixture pose.

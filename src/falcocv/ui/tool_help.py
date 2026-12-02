@@ -1120,10 +1120,11 @@ TOOL_HELP["Height Blobs 3D"] = {
     "category": "3D",
     "purpose": (
         "Segments the 3D ROI into regions that rise above a reference plane and "
-        "measures each one. The tip is the centroid of the band just below the "
-        "highest point, in calibrated world coordinates corrected by the image "
-        "fixture; h is the signed height above the plane. ROIs only select the "
-        "search region and never define coordinate origins."
+        "measures each one. By default x/y are the centroid of the whole blob "
+        "and h is the signed maximum height above the plane. The optional Tip "
+        "band mode measures the centroid of the band just below the extreme "
+        "point instead. ROIs only select the search region and never define "
+        "coordinate origins."
     ),
     "inputs": [
         {"name": "input image", "type": "VisionImage (depth)",
@@ -1137,7 +1138,7 @@ TOOL_HELP["Height Blobs 3D"] = {
         {"name": "binary mask", "type": "VisionImage",
          "description": "Mask used for the segmentation, for tuning the thresholds."},
         {"name": "results", "type": "ToolResults[HeightBlobResult]",
-         "description": "One entry per blob: x, y, z (world/fixture mm), h (plane height), area, volume and height stats."},
+         "description": "One entry per blob: x, y, z (world/fixture mm), h (signed plane height), area, volume and height stats."},
         {"name": "count", "type": "int",
          "description": "Number of measured height blobs."},
         {"name": "warnings", "type": "list[str]",
@@ -1151,8 +1152,11 @@ TOOL_HELP["Height Blobs 3D"] = {
                         "use a negative value when the part sits below the fitted surface."},
         {"name": "direction", "default": '"above"',
          "description": "above measures regions on the +Z/up side of the plane; below measures "
-                        "regions on the other side. The tip is always the furthest point along the "
-                        "measurement direction; h is signed (negative for below)."},
+                        "regions on the other side. The extreme point is always the furthest "
+                        "along the measurement direction; h is signed (negative for below)."},
+        {"name": "centroid_mode", "default": '"blob"',
+         "description": "blob reports the centroid of the whole region and h = maximum height; "
+                        "tip reports the centroid and mean/median height of the tip band."},
         {"name": "min_height", "default": "0.2",
          "description": "Minimum height above the plane for a pixel to belong to a blob."},
         {"name": "seed_height", "default": "0.5",
@@ -1172,9 +1176,9 @@ TOOL_HELP["Height Blobs 3D"] = {
         {"name": "watershed_erode_px", "default": "2",
          "description": "Erosion used to find one seed per blob before the watershed."},
         {"name": "tip_band", "default": "0.05",
-         "description": "Band under the highest point used to compute the tip position."},
+         "description": "Tip mode only: band under the extreme point used to compute the tip position."},
         {"name": "tip_stat", "default": '"mean"',
-         "description": "mean or median of the tip band."},
+         "description": "Tip mode only: mean or median of the tip band."},
         {"name": "sort_mode", "default": '"x"',
          "description": "none, x, y, h, area or grid. grid automatically detects the row/column orientation, then orders rows and columns."},
         {"name": "sort_descending", "default": "False",
@@ -1186,8 +1190,10 @@ TOOL_HELP["Height Blobs 3D"] = {
         "plane normal, so a tilted part does not bias them. 'direction' selects the "
         "side of the plane that is measured: use 'below' when the features sit "
         "behind the fitted surface (for example pins recessed under the connector "
-        "top). The 'binary mask' output is the fastest way to tune the thresholds, "
-        "and the 3D view shows each measured tip."
+        "top). With 'centroid_mode' set to 'blob' (default), x/y are the centroid "
+        "of the whole region and h is the maximum signed height; with 'tip', x/y/z/h "
+        "come from the tip band. The 'binary mask' output is the fastest way to tune "
+        "the thresholds, and the 3D view shows each measured point."
     ),
     "see_also": ["Plane Fitter", "Shape Match", "Blob Detector"],
 }

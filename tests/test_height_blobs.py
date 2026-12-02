@@ -385,8 +385,12 @@ def test_tilted_plane_does_not_project_xy():
         center=tuple(pin.tolist()),
     )
 
-    a = _tool(depth, plane=flat, tip_band=1e6).outputs["results"][0]
-    b = _tool(depth, plane=tilted, tip_band=1e6).outputs["results"][0]
+    a = _tool(
+        depth, plane=flat, tip_band=1e6, centroid_mode="tip"
+    ).outputs["results"][0]
+    b = _tool(
+        depth, plane=tilted, tip_band=1e6, centroid_mode="tip"
+    ).outputs["results"][0]
 
     assert a.x == pytest.approx(b.x, abs=1.0)
     assert a.y == pytest.approx(b.y, abs=1.0)
@@ -416,3 +420,82 @@ def test_3d_tip_overlay_uses_camera_world_with_fixture():
     assert point[0] == pytest.approx(WIDTH - 1 - 80.0, abs=1.0)
     assert point[1] == pytest.approx(60.0, abs=1.0)
     assert point[2] == pytest.approx(BASE_Z + 2.0, abs=0.1)
+
+
+def _asymmetric_blob():
+    """Large low plateau, thin bridge and a pointed cone at (90, 60)."""
+    depth = np.full((HEIGHT, WIDTH), BASE_Z, dtype=np.float32)
+    depth[40:80, 30:70] = BASE_Z + 2.0
+    depth[55:65, 70:82] = BASE_Z + 2.0
+    yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH]
+    radius = np.hypot(xx - 90.0, yy - 60.0)
+    cone = radius <= 8.0
+    depth[cone] = BASE_Z + 2.0 + 2.0 * (1.0 - radius[cone] / 8.0)
+    return depth
+
+
+def test_default_result_is_the_blob_centroid_and_max_height():
+    depth = _asymmetric_blob()
+    tool = _tool(depth, close_px=0, open_px=0, sort_mode="none")
+    features = tool.outputs["results"]
+    assert len(features) == 1
+    feature = features[0]
+
+    mask = depth > BASE_Z + 0.01
+    rows, cols = np.nonzero(mask)
+    expected_x = float((WIDTH - 1 - cols).mean())
+    expected_y = float(rows.mean())
+    expected_z = float(depth[mask].mean())
+
+    assert feature.x == pytest.approx(expected_x, abs=1e-6)
+    assert feature.y == pytest.approx(expected_y, abs=1e-6)
+    assert feature.z == pytest.approx(expected_z, abs=1e-4)
+    assert feature.height_max == pytest.approx(4.0, abs=1e-6)
+    assert feature.h == pytest.approx(feature.height_max, abs=1e-12)
+
+
+def test_tip_mode_restores_the_band_centroid():
+    depth = _asymmetric_blob()
+    blob = _tool(
+        depth, close_px=0, open_px=0, sort_mode="none"
+    ).outputs["results"][0]
+    tip = _tool(
+        depth,
+        centroid_mode="tip",
+        tip_band=0.5,
+        close_px=0,
+        open_px=0,
+        sort_mode="none",
+    ).outputs["results"][0]
+
+    assert tip.height_max == pytest.approx(blob.height_max, abs=1e-6)
+    assert tip.h < tip.height_max - 0.05
+    assert abs(tip.x - blob.x) > 10.0
+    assert tip.x == pytest.approx(WIDTH - 1 - 90.0, abs=1.5)
+    assert tip.y == pytest.approx(60.0, abs=1.0)
+
+
+def test_blob_mode_ignores_tip_band():
+    depth = _asymmetric_blob()
+    narrow = _tool(
+        depth, tip_band=0.0, close_px=0, open_px=0, sort_mode="none"
+    ).outputs["results"][0]
+    wide = _tool(
+        depth, tip_band=1.0, close_px=0, open_px=0, sort_mode="none"
+    ).outputs["results"][0]
+
+    assert (narrow.x, narrow.y, narrow.z, narrow.h) == (
+        wide.x, wide.y, wide.z, wide.h
+    )
+
+
+def test_blob_mode_below_reports_the_signed_maximum():
+    depth = np.full((HEIGHT, WIDTH), BASE_Z, dtype=np.float32)
+    _disc(depth, 80, 60, 4, BASE_Z - 2.0)
+
+    tool = _tool(depth, direction="below", close_px=0, open_px=0)
+    feature = tool.outputs["results"][0]
+
+    assert feature.height_max == pytest.approx(2.0, abs=1e-6)
+    assert feature.h == pytest.approx(-2.0, abs=1e-6)
+    assert feature.h == pytest.approx(-feature.height_max, abs=1e-12)

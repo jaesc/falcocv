@@ -437,7 +437,9 @@ cpp/bin/       → local kernel build output (gitignored)
   `z = depth*z_res + offset_z`), not from the strided cloud, so thin pins keep
   full resolution.  `plane_offset` shifts the plane along +normal (positive =
   up/+Z); a negative value is how features below the fitted surface are
-  measured.  The tip is the centroid of the `tip_band` under the maximum.
+  measured.  `centroid_mode="blob"` (default) reports the whole-region
+  centroid `x/y/z` and `h = dir * height_max` (signed maximum).
+  `centroid_mode="tip"` restores the tip-band centroid and mean/median height.
   Coordinates are `x/y/z` in calibrated world millimetres, with the image
   fixture applied to X/Y when present; `h` is the signed height above the
   plane.  ROIs only select the search region and never define coordinate

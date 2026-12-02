@@ -106,6 +106,23 @@ def test_view_bar_overlay_checkbox_syncs_the_master(qtbot):
     assert config.chk_draw_overlays.isChecked()
 
 
+def test_centroid_mode_controls_the_result_source(qtbot):
+    tool = HeightBlobs3D()
+    config = HeightBlobs3DConfig(tool)
+    qtbot.addWidget(config)
+
+    assert config.combo_centroid_mode.currentData() == "blob"
+    assert tool.params["centroid_mode"] == "blob"
+    assert not config.spin_tip_band.isEnabled()
+
+    index = config.combo_centroid_mode.findData("tip")
+    assert index >= 0
+    config.combo_centroid_mode.setCurrentIndex(index)
+
+    assert tool.params["centroid_mode"] == "tip"
+    assert config.spin_tip_band.isEnabled()
+
+
 def test_show_3d_pushes_active_and_secondary_rois(qtbot):
     tool = HeightBlobs3D()
     tool.set_input("input image", _make_3d_image())

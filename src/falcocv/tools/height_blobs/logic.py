@@ -1,10 +1,12 @@
 """3D blob measurement above a reference plane.
 
-Each connected region of the height mask is one feature.  Its tip is the
-centroid of the band just below the highest point, expressed in calibrated
-world coordinates (and corrected by the image fixture when one is present).
-``h`` is the signed height above the reference plane.  ROIs only select the
-search region; they never define coordinate origins.
+Each connected region of the height mask is one feature.  By default the
+feature point is the centroid of the whole region in calibrated world
+coordinates (corrected by the image fixture when one is present) and ``h`` is
+the signed maximum height above the reference plane.  ``centroid_mode="tip"``
+restores the tip-band measurement: the centroid and mean/median height of the
+band just below the extreme point.  ROIs only select the search region; they
+never define coordinate origins.
 """
 
 from __future__ import annotations
@@ -74,6 +76,7 @@ class HeightBlobs3D(BaseTool):
             "rois": [],
             "plane_offset": 0.0,
             "direction": "above",
+            "centroid_mode": "blob",
             "min_height": 0.2,
             "seed_height": 0.5,
             "median_px": 0,
@@ -303,7 +306,7 @@ class HeightBlobs3D(BaseTool):
                 connectivity,
             )
 
-        count, labels, stats, _centroids = cv2.connectedComponentsWithStats(
+        count, labels, stats, centroids = cv2.connectedComponentsWithStats(
             mask, connectivity=connectivity
         )
         min_points = max(1, int(self.params.get("min_points", 3)))
@@ -330,6 +333,9 @@ class HeightBlobs3D(BaseTool):
         eroded = cv2.erode(footprint, np.ones((3, 3), np.uint8))
         tip_band = max(0.0, float(self.params.get("tip_band", 0.05)))
         tip_stat = str(self.params.get("tip_stat", "mean"))
+        centroid_mode = str(self.params.get("centroid_mode", "blob")).lower()
+        if centroid_mode not in ("blob", "tip"):
+            centroid_mode = "blob"
 
         features = []
         for label in labels_keep:
@@ -346,46 +352,72 @@ class HeightBlobs3D(BaseTool):
             height_max = float(values.max())
             height_p95 = float(np.percentile(values, 95))
             height_mean = float(values.mean())
+            region_u8 = region.astype(np.uint8)
 
-            top_mask = region & (region_measure >= height_max - tip_band)
-            if not top_mask.any():
-                top_mask = region
-            local_rows, local_cols = np.nonzero(top_mask)
-            abs_rows = local_rows + top + y0
-            abs_cols = local_cols + left + x0
-            world_points = np.stack(
-                [
-                    ((depth_w - 1) - abs_cols).astype(np.float64) * scale_x,
-                    abs_rows.astype(np.float64) * scale_y,
-                    crop[local_rows + top, local_cols + left].astype(np.float64)
-                    * scale_z + offset_z,
-                ],
-                axis=1,
-            )
-            x_values, y_values = world_to_fixture_xy(
-                world_points[:, 0], world_points[:, 1], fixture
-            )
-            z_values = world_points[:, 2]
-            h_values = (
-                world_points @ np.asarray(plane.normal, dtype=np.float64)
-                - float(plane.distance)
-            )
-            if tip_stat == "median":
-                x = float(np.median(x_values))
-                y = float(np.median(y_values))
-                z = float(np.median(z_values))
-                h = float(np.median(h_values))
+            if centroid_mode == "tip":
+                top_mask = region & (
+                    region_measure >= height_max - tip_band
+                )
+                if not top_mask.any():
+                    top_mask = region
+                local_rows, local_cols = np.nonzero(top_mask)
+                abs_rows = local_rows + top + y0
+                abs_cols = local_cols + left + x0
+                world_points = np.stack(
+                    [
+                        ((depth_w - 1) - abs_cols).astype(
+                            np.float64
+                        ) * scale_x,
+                        abs_rows.astype(np.float64) * scale_y,
+                        crop[
+                            local_rows + top, local_cols + left
+                        ].astype(np.float64) * scale_z + offset_z,
+                    ],
+                    axis=1,
+                )
+                x_values, y_values = world_to_fixture_xy(
+                    world_points[:, 0], world_points[:, 1], fixture
+                )
+                z_values = world_points[:, 2]
+                h_values = (
+                    world_points
+                    @ np.asarray(plane.normal, dtype=np.float64)
+                    - float(plane.distance)
+                )
+                if tip_stat == "median":
+                    x = float(np.median(x_values))
+                    y = float(np.median(y_values))
+                    z = float(np.median(z_values))
+                    h = float(np.median(h_values))
+                else:
+                    x = float(np.mean(x_values))
+                    y = float(np.mean(y_values))
+                    z = float(np.mean(z_values))
+                    h = float(np.mean(h_values))
             else:
-                x = float(np.mean(x_values))
-                y = float(np.mean(y_values))
-                z = float(np.mean(z_values))
-                h = float(np.mean(h_values))
+                # Whole-blob centroid.  OpenCV already returns the pixel
+                # centroid in mask coordinates; map it back to the image and
+                # then to the world/fixture frame.
+                centroid_x, centroid_y = centroids[label]
+                abs_col = float(centroid_x) + x0
+                abs_row = float(centroid_y) + y0
+                world_x = (depth_w - 1 - abs_col) * scale_x
+                world_y = abs_row * scale_y
+                x_values, y_values = world_to_fixture_xy(
+                    np.array([world_x]), np.array([world_y]), fixture
+                )
+                x = float(x_values[0])
+                y = float(y_values[0])
+                crop_box = crop[top:top + box_h, left:left + box_w]
+                mean_raw = cv2.mean(crop_box, mask=region_u8)[0]
+                z = float(mean_raw * scale_z + offset_z)
+                # Signed maximum along the measurement direction.
+                h = float(sign * height_max)
 
             area_px = int(np.count_nonzero(region))
             contour = ()
             contours, _ = cv2.findContours(
-                region.astype(np.uint8), cv2.RETR_EXTERNAL,
-                cv2.CHAIN_APPROX_SIMPLE,
+                region_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,
             )
             if contours:
                 largest = max(contours, key=cv2.contourArea)
