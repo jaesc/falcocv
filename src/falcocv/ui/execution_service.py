@@ -32,6 +32,17 @@ from falcocv.core.workflow_controller import WorkflowController
 #: referenced prevents a QThread destructor from aborting while it still runs.
 _ORPHANED_SERVICES: list = []
 
+#: Orphans whose thread already finished.  The last reference is dropped on
+#: the next event-loop turn, never inside ``QThread.finished``.
+_RETIRED_SERVICES: list = []
+
+
+def _release_retired(service) -> None:
+    try:
+        _RETIRED_SERVICES.remove(service)
+    except ValueError:
+        pass
+
 #: One workflow/tool execution at a time across all editors.  A Block config
 #: has its own editor and worker; without this lock the main loop and a nested
 #: tool could touch the same nested tools concurrently.
@@ -157,6 +168,7 @@ class ExecutionService(QObject):
         self._loop = False
         self._shutdown = False
         self._active_tools: list = []
+        self._orphan_hooked = False
 
         self._thread = QThread(self)
         self._thread.setObjectName("FalcoCV-Execution")
@@ -346,8 +358,10 @@ class ExecutionService(QObject):
             self._active_tools = []
             self.setParent(None)
             self._thread.setParent(None)
-            self._thread.finished.connect(self._drop_orphan)
-            _ORPHANED_SERVICES.append(self)
+            if not self._orphan_hooked:
+                self._orphan_hooked = True
+                self._thread.finished.connect(self._drop_orphan)
+                _ORPHANED_SERVICES.append(self)
             if not self._thread.isRunning():
                 self._drop_orphan()
             return False
@@ -360,4 +374,10 @@ class ExecutionService(QObject):
         try:
             _ORPHANED_SERVICES.remove(self)
         except ValueError:
-            pass
+            return
+        # ``QThread.finished`` is emitted while Qt is still unwinding the
+        # thread.  Dropping the last Python reference here would destroy the
+        # QThread (and its worker) inside that emission.  Keep the service
+        # alive until the next event-loop turn instead.
+        _RETIRED_SERVICES.append(self)
+        QTimer.singleShot(0, lambda service=self: _release_retired(service))

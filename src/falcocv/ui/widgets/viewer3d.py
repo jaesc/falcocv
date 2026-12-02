@@ -6,7 +6,9 @@ import os
 import sys
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtCore import Qt, QPoint, QPointF, pyqtSignal, QTimer
-from PyQt6.QtGui import QMouseEvent, QWheelEvent, QSurfaceFormat, QAction
+from PyQt6.QtGui import (
+    QAction, QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent,
+)
 from PyQt6.QtWidgets import QApplication, QMenu
 
 
@@ -380,15 +382,56 @@ class Viewer3D(QOpenGLWidget):
         # OpenGL init state
         self._gl_initialized = False
         self._gl_error = None
+        self._context_hook = False
 
     # ── OpenGL lifecycle ───────────────────────────────────────────
+
+    def _valid_context(self) -> bool:
+        context = self.context()
+        return context is not None and context.isValid()
+
+    def _on_gl_context_destroyed(self):
+        """Forget GL names and skip rendering until initializeGL runs again.
+
+        QOpenGLWidget recreates its context when the window is reparented or
+        the platform surface changes.  The VAO/VBO names from the old context
+        are invalid, and calling GL without a current context can crash the
+        driver.
+        """
+        self._gl_initialized = False
+        self._context_hook = False
+        self._point_program = None
+        self._line_program = None
+        self._point_vao = 0
+        self._point_vbo_pos = 0
+        self._point_vbo_col = 0
+        self._grid_vao = 0
+        self._grid_vbo = 0
+        self._roi_vao = 0
+        self._roi_vbo = 0
+        self._roi_boxes_vao = 0
+        self._roi_boxes_vbo = 0
+        self._overlay_vao = 0
+        self._overlay_vbo = 0
+        self._pending_upload = True
 
     def initializeGL(self):
         if GL is None:
             self._gl_error = "PyOpenGL not available"
             return
+        context = self.context()
+        if context is None or not context.isValid():
+            self._gl_initialized = False
+            self._gl_error = "OpenGL context is not valid"
+            self.gl_state_changed.emit(False, self._gl_error)
+            return
+        if not self._context_hook:
+            self._context_hook = True
+            context.aboutToBeDestroyed.connect(self._on_gl_context_destroyed)
         try:
             self.makeCurrent()
+            if QOpenGLContext.currentContext() is None:
+                raise RuntimeError("OpenGL context could not be made current")
 
             # Force PyOpenGL to resolve functions against the current context.
             version_bytes = GL.glGetString(GL.GL_VERSION)
@@ -481,8 +524,8 @@ class Viewer3D(QOpenGLWidget):
 
     def paintGL(self):
         if GL is None or not self._gl_initialized:
-            if GL is not None:
-                GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+            # Never touch GL without a context.  initializeGL() will run again
+            # when QOpenGLWidget recreates the context.
             return
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
 
@@ -1122,6 +1165,9 @@ class Viewer3D(QOpenGLWidget):
         self._roi_count = len(verts) // 6
 
         try:
+            if not self._valid_context():
+                self._gl_initialized = False
+                return
             self.makeCurrent()
             GL.glBindVertexArray(self._roi_vao)
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._roi_vbo)
@@ -1153,6 +1199,9 @@ class Viewer3D(QOpenGLWidget):
 
         arr = np.array(verts, dtype=np.float32)
         try:
+            if not self._valid_context():
+                self._gl_initialized = False
+                return
             self.makeCurrent()
             GL.glBindVertexArray(self._roi_boxes_vao)
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._roi_boxes_vbo)
@@ -1293,6 +1342,9 @@ class Viewer3D(QOpenGLWidget):
             return
 
         try:
+            if not self._valid_context():
+                self._gl_initialized = False
+                return
             self.makeCurrent()
             GL.glBindVertexArray(self._overlay_vao)
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._overlay_vbo)

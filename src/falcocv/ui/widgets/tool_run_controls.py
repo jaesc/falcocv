@@ -66,7 +66,11 @@ class ToolRunControls(QWidget):
 
     def _bind_service(self):
         """Follow the editor's execution service if it changed."""
+        from PyQt6 import sip
+
         service = getattr(self.tool, "_execution_service", None)
+        if service is not None and sip.isdeleted(service):
+            service = None
         if service is self._service:
             return
         self._disconnect_service()

@@ -105,9 +105,12 @@ class ToolConfigDialog(QDialog):
             self._release_viewers()
         save_window(self, self._view_key)
         self._tool._config_window = None
-        # Detach the hidden dialog so Python can release it (and its config
-        # widget) normally; the viewers were cleared above.
-        self.setParent(None)
+        # The dialog has a QOpenGLWidget child and text inputs with Wayland
+        # surfaces.  Destroying it synchronously from its own closeEvent (the
+        # last reference is dropped here) can free the widget while Qt still
+        # unwinds the close/focus event.  deleteLater() releases the complete
+        # widget tree on the next event-loop turn instead.
+        self.deleteLater()
         super().closeEvent(event)
 
 
@@ -127,6 +130,8 @@ def open_tool_config(tool, parent=None, geometry=None):
         wnd.show()
         wnd.raise_()
         wnd.activateWindow()
-    else:
-        dialog = ToolConfigDialog(tool, parent, geometry)
-        dialog.show()
+        return wnd
+
+    dialog = ToolConfigDialog(tool, parent, geometry)
+    dialog.show()
+    return dialog

@@ -24,6 +24,32 @@ main_module.Toolbox = Toolbox
 main_module.JobConfigDialog = JobConfigDialog
 
 
+def pytest_configure(config):
+    """Let pytest-qt skip widgets destroyed with ``deleteLater()``.
+
+    Tool configuration dialogs close with ``deleteLater()`` so the Qt object
+    is not freed while the close/focus event is still unwinding.  A test that
+    closes a dialog and lets it delete before teardown would otherwise make
+    pytest-qt call ``close()`` on a deleted wrapper.
+    """
+    from PyQt6 import sip
+    from pytestqt import plugin as pytestqt_plugin
+
+    original = pytestqt_plugin._close_widgets
+
+    def close_widgets(item):
+        widgets = getattr(item, "qt_widgets", None)
+        if widgets:
+            item.qt_widgets = [
+                (ref, before)
+                for ref, before in widgets
+                if ref() is not None and not sip.isdeleted(ref())
+            ]
+        original(item)
+
+    pytestqt_plugin._close_widgets = close_widgets
+
+
 @pytest.fixture(autouse=True)
 def _tool_signal_dispatcher(qapp):
     """Install the GUI-thread dispatcher and stop editor workers after a test."""

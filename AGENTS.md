@@ -527,11 +527,25 @@ cpp/bin/       → local kernel build output (gitignored)
   to orphan the service and retain the complete workflow (and every full
   resolution frame in its outputs).  On a shutdown timeout the service drops
   its `controller` before entering `_ORPHANED_SERVICES`; the worker releases
-  the last reference when the run returns, and the list entry is removed on
-  `thread.finished`.  `WorkflowEditor.set_workflow`, `ToolConfigDialog.close`,
-  `ImageViewer.clear` and `Viewer3D.clear` release the full-resolution
-  frames/clouds.  Tests: `tests/ui/test_memory_lifecycle.py`; manual stress:
+  the last reference when the run returns.  The list entry is removed on
+  `thread.finished`, but the service moves to `_RETIRED_SERVICES` and its last
+  reference is dropped on the next event-loop turn: never destroy a QThread
+  from inside its own `finished` emission.  `WorkflowEditor.set_workflow`,
+  `ToolConfigDialog.close`, `ImageViewer.clear` and `Viewer3D.clear` release
+  the full-resolution frames/clouds.  Tests:
+  `tests/ui/test_memory_lifecycle.py`; manual stress:
   `scripts/memory_stress.py`.
+- **Tool config close and Qt destruction** -> close with `deleteLater()`,
+  never `setParent(None)` or a dropped last reference.  The dialog owns a
+  `QOpenGLWidget` and Wayland text-input surfaces; letting Python GC destroy
+  it at an arbitrary event (for example while the operator moves a 3D camera)
+  can free the widget while Qt still unwinds a close/focus/paint event.
+  `closeEvent` clears the viewers and sets `tool._config_window = None`
+  immediately, then schedules the widget tree for safe deletion.
+  `WorkflowEditor._dispose_engine` clears `tool._execution_service` before it
+  calls `deleteLater()` on the service, so a later configuration cannot bind
+  a `ToolRunControls` to a deleted QObject.  pytest-qt teardown skips
+  deferred-deleted widgets in `tests/ui/conftest.py`.
 - **Viewer caches** -> `ImageViewer.set_image` reuses the `QPixmap` when the
   pixel buffer and the depth display options are unchanged (a new
   `VisionImage` wrapping the same array only updates overlays and the ROI).
@@ -745,7 +759,20 @@ no cross-compilation.
   The 13-tool 82000x4096 stress run plateaus at ~1.0 GB (+2 MB after
   warm-up); `scripts/memory_stress.py` and
   `tests/ui/test_memory_lifecycle.py` cover it.
-- Latest verification: `1105 passed, 11 skipped, 3 xfailed`; the 16 failures
+- **Post-memory-fix segfault**: tool configuration dialogs now close with
+  `deleteLater()` instead of `setParent(None)`.  The dialog owns a
+  `QOpenGLWidget` and Wayland surfaces; after the memory fix dropped the last
+  Python reference inside `closeEvent`, GC could destroy the dialog while Qt
+  was unwinding a close/focus/paint event.  Orphan services retire one
+  event-loop turn after `thread.finished`, replaced engines clear every
+  `tool._execution_service`, and `Viewer3D` never calls GL without a valid
+  context.  The original crash left no core (apport discarded it); stress
+  with `tux_pins.cvj` reached 148 runs / 84 configurations / 38k camera ticks
+  in 900 s, and a second run kept four Block configurations open for 600 s,
+  with no crash.  Harnesses: `scripts/stress_tux_pins.py`,
+  `scripts/stress_service_lifecycle.py`, `scripts/stress_config_3d.py`,
+  `scripts/stress_viewer3d.py`.
+- Latest verification: `1107 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /

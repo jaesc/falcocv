@@ -371,6 +371,14 @@ class WorkflowEditor(QWidget):
             except (TypeError, RuntimeError):
                 pass
         stopped = engine.shutdown()
+        # Every tool keeps a reference to its editor's service for the Run /
+        # Auto controls.  Drop it before the C++ object is deleted, otherwise
+        # opening that tool configuration later binds to a deleted QObject.
+        workflow = getattr(self, "workflow", None)
+        if workflow is not None:
+            for tool in workflow.iter_tools_recursive():
+                if getattr(tool, "_execution_service", None) is engine:
+                    tool._execution_service = None
         if stopped:
             engine.deleteLater()
         self.engine = None
