@@ -736,10 +736,16 @@ no cross-compilation.
   OpenCV paths and the point-cloud bbox (A); HeightBlobs, calipers, RANSAC
   and Histogram plus the plane ROI rotation cache (B); ShapeMatch local
   gradients and the batched pre-gate (C); HMI trace suspension and the ONNX
-  session cache (D); viewer pixmap/VBO caches (E).  1005-frame ShapeMatch A/B
-  is bit-identical for both a large and a small training ROI, and the
-  TemplateMatch gate rows are identical.
-- Latest verification: `1093 passed, 11 skipped, 3 xfailed`; the 16 failures
+  session cache (D); viewer pixmap/VBO caches (E).
+- **Post-audit fixes**: ShapeMatch uses the training edge fallback on the
+  search scene and scores the pre-gate in view coordinates (the low-contrast
+  range job recovered its training pose); Height Blobs defaults to the
+  whole-blob centroid and maximum height; the GUI workflow replacement no
+  longer orphans an `ExecutionService` with its full-resolution outputs.
+  The 13-tool 82000x4096 stress run plateaus at ~1.0 GB (+2 MB after
+  warm-up); `scripts/memory_stress.py` and
+  `tests/ui/test_memory_lifecycle.py` cover it.
+- Latest verification: `1105 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /
@@ -747,10 +753,10 @@ no cross-compilation.
   translation and 7 scale rows (both reference-limited).  Synthetic ShapeMatch
   matrix: 0.008 px / 0.021 deg / 0.0002 scale std.  Geometry 60.7 ms vs
   TemplateMatch 406.5 ms.
-- Next work: rebuild the standalone bundle (the local one predates batches
-  A-E) and run `scripts/smoke_standalone.py`; review frames `0867` and `0957`
-  (>5 px) and the TemplateMatch scale reference (always 1.0); validate
-  Beckhoff ADS and Siemens S7 on real hardware; run `docs/SMOKE_TEST.md` on
-  release hardware.
+- Next work: review frames `0867` and `0957` (>5 px) and the TemplateMatch
+  scale reference (always 1.0); validate Beckhoff ADS and Siemens S7 on real
+  hardware; run `docs/SMOKE_TEST.md` on release hardware.  The local
+  standalone bundle was rebuilt with the current fixes and passes
+  `scripts/smoke_standalone.py`.
 - Resume with `git pull origin dev`, `pip install -e ".[dev,plc,protocols]"`
   and `pytest -q --ignore=tests/test_trainer_equivalence.py`.
