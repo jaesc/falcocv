@@ -695,6 +695,21 @@ class Viewer3D(QOpenGLWidget):
         if self._gl_initialized:
             self.update()
 
+    def clear(self):
+        """Release the point-cloud buffers without requiring a GL context."""
+        self._points = np.zeros((0, 3), dtype=np.float32)
+        self._colors = np.zeros((0, 3), dtype=np.uint8)
+        self._data_points_ref = None
+        self._data_colors_ref = None
+        self._hover_points = self._points
+        self._point_count = 0
+        self._lod_points = self._points
+        self._lod_colors = self._colors
+        self._lod_count = 0
+        self._pending_upload = True
+        if self._gl_initialized:
+            self.update()
+
     def set_data(self, points, colors=None, bbox_center=None, bbox_size=None):
         if GL is None:
             return

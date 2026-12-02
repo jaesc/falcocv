@@ -521,6 +521,17 @@ cpp/bin/       → local kernel build output (gitignored)
   `InferenceSession` per model path.  The classifier preload, the classifier
   engine and the three anomaly backbones share it; `session.run()` is
   thread-safe, but session options must never be mutated after creation.
+- **Workflow replacement and memory** -> never replace a workflow while an
+  `ExecutionService` is busy.  `MainWindow` stops the loop, waits up to 30 s
+  and aborts with a message; loading a new job over a running workflow used
+  to orphan the service and retain the complete workflow (and every full
+  resolution frame in its outputs).  On a shutdown timeout the service drops
+  its `controller` before entering `_ORPHANED_SERVICES`; the worker releases
+  the last reference when the run returns, and the list entry is removed on
+  `thread.finished`.  `WorkflowEditor.set_workflow`, `ToolConfigDialog.close`,
+  `ImageViewer.clear` and `Viewer3D.clear` release the full-resolution
+  frames/clouds.  Tests: `tests/ui/test_memory_lifecycle.py`; manual stress:
+  `scripts/memory_stress.py`.
 - **Viewer caches** -> `ImageViewer.set_image` reuses the `QPixmap` when the
   pixel buffer and the depth display options are unchanged (a new
   `VisionImage` wrapping the same array only updates overlays and the ROI).

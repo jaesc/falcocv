@@ -380,6 +380,7 @@ class WorkflowEditor(QWidget):
 
     def shutdown(self):
         """Stop the background engine before the editor is destroyed."""
+        self._clear_viewers()
         self._dispose_engine()
 
     def closeEvent(self, event):
@@ -593,12 +594,22 @@ class WorkflowEditor(QWidget):
 
     def set_workflow(self, workflow):
         self._last_records = None
+        self._clear_viewers()
         self._dispose_engine()
         self.controller = WorkflowController(workflow or Workflow())
         self.workflow = self.controller.workflow
         self.engine = self._create_engine(self.controller)
         self._bind_tools()
         self.refresh_ui()
+
+    def _clear_viewers(self):
+        """Release the full-frame images held by the editor viewers."""
+        viewer = getattr(self, "viewer_2d", None)
+        if viewer is not None:
+            viewer.clear()
+        viewer3d = getattr(self, "viewer_3d", None)
+        if viewer3d is not None:
+            viewer3d.clear()
 
     def update_record_list(self):
         # Avoid rebuilding the combo while its popup is open, otherwise the

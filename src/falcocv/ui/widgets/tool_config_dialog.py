@@ -72,6 +72,19 @@ class ToolConfigDialog(QDialog):
             import traceback
             traceback.print_exc()
 
+    def _release_viewers(self):
+        """Drop the full-resolution images and clouds held by the viewers."""
+        widget = self._config_widget
+        if widget is None:
+            return
+        from falcocv.ui.widgets.viewer import ImageViewer
+        from falcocv.ui.widgets.viewer3d import Viewer3D
+
+        for viewer in widget.findChildren(ImageViewer):
+            viewer.clear()
+        for viewer in widget.findChildren(Viewer3D):
+            viewer.clear()
+
     def closeEvent(self, event):
         if self._config_widget is not None:
             from falcocv.ui.widgets.tool_run_controls import ToolRunControls
@@ -89,8 +102,12 @@ class ToolConfigDialog(QDialog):
                 signal = getattr(self._tool, signal_name, None)
                 if signal is not None and hasattr(signal, "disconnect_owner"):
                     signal.disconnect_owner(self._config_widget)
+            self._release_viewers()
         save_window(self, self._view_key)
         self._tool._config_window = None
+        # Detach the hidden dialog so Python can release it (and its config
+        # widget) normally; the viewers were cleared above.
+        self.setParent(None)
         super().closeEvent(event)
 
 

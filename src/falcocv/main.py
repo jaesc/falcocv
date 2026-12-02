@@ -800,19 +800,40 @@ class MainWindow(QMainWindow):
         else:  # Cancel
             return False
 
+    def _wait_for_workflow(self, timeout_ms=30000):
+        """Wait for the editor engine before replacing the workflow.
+
+        Loading a new job while a tool is still running used to orphan the
+        ExecutionService; the orphan kept the complete workflow (and every
+        full-resolution frame in its outputs) alive for the rest of the
+        process.  Abort the load instead when the run does not finish in time.
+        """
+        editor = getattr(self, "editor", None)
+        engine = getattr(editor, "engine", None) if editor is not None else None
+        if engine is None or not engine.is_busy:
+            return True
+        engine.stop_loop()
+        if engine.wait_idle(timeout_ms):
+            return True
+        from PyQt6.QtWidgets import QMessageBox
+        print(
+            "[MainWindow] workflow still running during cleanup",
+            file=sys.stderr,
+        )
+        QMessageBox.information(
+            self,
+            "Workflow running",
+            "Wait for the current execution to finish before loading "
+            "another job.",
+        )
+        return False
+
     def _cleanup_workflow(self, keep_cameras=None):
         keep_cameras = keep_cameras or set()
         # Deploy / new job must not disconnect a camera while a worker is
         # still using it.  Pause the loop and wait for the current run.
-        editor = getattr(self, "editor", None)
-        engine = getattr(editor, "engine", None) if editor is not None else None
-        if engine is not None:
-            engine.stop_loop()
-            if not engine.wait_idle(5000):
-                print(
-                    "[MainWindow] workflow still running during cleanup",
-                    file=sys.stderr,
-                )
+        if not self._wait_for_workflow():
+            return False
         for tool in self.workflow.tools:
             if hasattr(tool, "_config_window") and tool._config_window:
                 try:
@@ -828,11 +849,13 @@ class MainWindow(QMainWindow):
                     tool.disconnect()
                 except Exception:
                     pass
+        return True
 
     def new_job(self):
         if not self._confirm_save_if_modified():
             return
-        self._cleanup_workflow()
+        if not self._cleanup_workflow():
+            return
         self.workflow = Workflow()
         self.editor.set_workflow(self.workflow)
         self.job_manager = JobManager() # Reset manager
@@ -860,6 +883,8 @@ class MainWindow(QMainWindow):
         if not os.path.exists(path):
             QMessageBox.warning(self, "Warning", f"File not found: {path}")
             return
+        if not self._wait_for_workflow():
+            return
         try:
             temp_workflow = Workflow()
             self.job_manager.load_job(temp_workflow, path)
@@ -870,7 +895,8 @@ class MainWindow(QMainWindow):
                     if hasattr(tool, "connection_key"):
                         keep_cameras.add(tool.connection_key())
 
-            self._cleanup_workflow(keep_cameras)
+            if not self._cleanup_workflow(keep_cameras):
+                return
             self.workflow = temp_workflow
             self.editor.set_workflow(self.workflow)
             self._modified = False

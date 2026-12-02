@@ -541,6 +541,26 @@ class ImageViewer(QGraphicsView):
         self._pixmap_display_key = display_key
         self._pixmap_is_vision = is_vision_img
 
+    def clear(self):
+        """Drop the image, pixmap caches and overlays.
+
+        Used when a tool configuration closes or a workflow is replaced: the
+        viewer must not keep the previous full-resolution frame alive.
+        """
+        self._current_vision_image = None
+        self._current_vision_img_id = None
+        self._current_raw_image = None
+        self._current_image_shape = None
+        self._show_overlays = False
+        self._pixmap_ready = False
+        self._pixmap_source = None
+        self._pixmap_display_key = None
+        self._pixmap_is_vision = False
+        self._overlay_primitives = []
+        self.pixmap_item.setPixmap(QPixmap())
+        self.roi_rect_item.hide()
+        self.viewport().update()
+
     @staticmethod
     def _depth_display_key(depth_display):
         """Hashable description of the depth display options (or None)."""

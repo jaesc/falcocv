@@ -284,8 +284,17 @@ class ExecutionService(QObject):
             self._set_busy(False)
 
         error = payload.get("error")
-        workflow = self.controller.workflow
-        if self._loop and error and getattr(workflow, "stop_on_error", False):
+        workflow = (
+            self.controller.workflow
+            if self.controller is not None
+            else None
+        )
+        if (
+            self._loop
+            and error
+            and workflow is not None
+            and getattr(workflow, "stop_on_error", False)
+        ):
             self._loop = False
 
         self.workflow_finished.emit(payload)
@@ -327,11 +336,28 @@ class ExecutionService(QObject):
                 f"[ExecutionService] worker did not stop within {timeout_ms} ms",
                 file=sys.stderr,
             )
+            # The worker's ``run_workflow`` slot already holds the controller
+            # until the run returns.  Keeping another reference here would
+            # retain the complete workflow (and every 82 MP frame in its tool
+            # outputs) for the rest of the process.  Drop it before handing
+            # the service to the orphan list; the worker releases the last
+            # reference when the blocking tool returns.
+            self.controller = None
+            self._active_tools = []
             self.setParent(None)
             self._thread.setParent(None)
+            self._thread.finished.connect(self._drop_orphan)
             _ORPHANED_SERVICES.append(self)
+            if not self._thread.isRunning():
+                self._drop_orphan()
             return False
         # A cancelled run may have left a signal suspended.
         _resume_tools(self._active_tools, emit_pending=False)
         self._active_tools = []
         return True
+
+    def _drop_orphan(self):
+        try:
+            _ORPHANED_SERVICES.remove(self)
+        except ValueError:
+            pass
