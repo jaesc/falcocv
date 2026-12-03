@@ -773,11 +773,12 @@ no cross-compilation.
   survives 300 s / 56 runs / 245 real drags.  Orphan services also retire one
   event-loop turn after `thread.finished`, replaced engines clear every
   `tool._execution_service`, and `Viewer3D` never calls GL without a valid
-  context.  The original core was discarded by apport.  Repro branch:
-  `repro/segfault-3d-viewer` (`docs/REPRO_SEGFAULT.md`, `scripts/repro_segfault.py`,
-  `scripts/wayland_drive.py`).  Synthetic harnesses:
-  `scripts/stress_tux_pins.py`, `scripts/stress_service_lifecycle.py`,
-  `scripts/stress_config_3d.py`, `scripts/stress_viewer3d.py`.
+  context.  The original core was discarded by apport.  The crash was only
+  reproduced with real compositor input (Mutter RemoteDesktop + ScreenCast);
+  synthetic QMouseEvent injection never triggered it.  The temporary repro
+  branch and its harness were removed after the root cause was isolated;
+  `tests/ui/test_memory_lifecycle.py` guards the deferred dialog destruction
+  and `scripts/memory_stress.py` covers the memory plateau.
 - Latest verification: `1107 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
