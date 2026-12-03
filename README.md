@@ -317,15 +317,10 @@ toolchain (torch/timm) and is excluded.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [@jaesc](https://github.com/jaesc)
-- Approvers: [@jaesc](https://github.com/jaesc)
-
-Windows Authenticode signing is enabled once the project is approved by
-SignPath Foundation. Linux release assets and `SHA256SUMS.txt` are signed with
-the FalcoCV release GPG key
+Windows binaries are currently unsigned. The SignPath Foundation application
+was declined until the project has broader adoption; FalcoCV plans to reapply
+when eligible. Linux release assets and `SHA256SUMS.txt` are signed with the
+FalcoCV release GPG key
 ([`docs/FALCOCV_GPG_KEY.asc`](docs/FALCOCV_GPG_KEY.asc), fingerprint
 `3F5717C512E646A37E22D6B7B2BE6A6DB85C6837`). See
 [`docs/DOWNLOAD.md`](docs/DOWNLOAD.md) for verification commands.

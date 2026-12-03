@@ -700,23 +700,29 @@ no cross-compilation.
   no page; the dialog has a search box and `page:<key>` internal links.
 - ShapeMatch performance history: `docs/shape_match_perf_log.md`.
 
-## Current handoff (2026-11-30)
+## Current handoff (2026-12-03)
 
-- `1.3.3` is the current release (tag `v1.3.3`); `main` and `dev` continue
+- `1.3.4` is the current release (tag `v1.3.4`); `main` and `dev` continue
   from it.  `1.3.0` was published to PyPI but its Windows standalone bundle
   was missing the native kernel, so it was superseded.  `1.3.2` tracks edits
   made inside a Block as unsaved.  `1.3.3` adds the Fixture Overlay
   X/Y/Angle composition, the Pixel Map transfer-curve filter, Depth Range
-  Loader dirty tracking and the 360 px record selector.  `dev` continues as
-  the active development branch.
+  Loader dirty tracking and the 360 px record selector.  `1.3.4` fixes the
+  workflow orphan memory leak (10 GB OOM), fixes the reproduced 3D viewer
+  segfault (`ToolConfigDialog` freed during real drag handling), restores
+  ShapeMatch on low-contrast range images and its pre-gate coordinates,
+  defaults Height Blobs to the whole-blob centroid and maximum height, and
+  includes the A-E performance batches.  `dev` continues as the active
+  development branch.
 - **Release automation** -> `.github/workflows/release.yml` runs on `v*` tags.
   It builds CPython 3.13 wheels, the sdist, the Windows standalone
   installer/ZIP and the Linux AppImage/ZIP, publishes to PyPI, writes
   `SHA256SUMS.txt`, signs the Linux assets with the FalcoCV GPG key when
   `GPG_PRIVATE_KEY`/`GPG_PASSPHRASE` secrets exist, and creates the GitHub
-  release.  Windows Authenticode signing is pending SignPath Foundation
-  approval; the release succeeds without it.  The public key is
-  `docs/FALCOCV_GPG_KEY.asc`.
+  release.  Windows Authenticode signing is currently unavailable: the
+  SignPath Foundation application was declined until the project has broader
+  adoption.  Windows binaries are unsigned and the release succeeds without
+  them.  The public key is `docs/FALCOCV_GPG_KEY.asc`.
 - **Async GUI execution** -> `WorkflowEditor` and `ToolRunControls` RUN/AUTO go
   through `ui/execution_service.py` (one QThread per editor); never call
   `controller.run()` from the GUI thread.  `ToolSignal` suspends

@@ -11,8 +11,8 @@ and the models, so no Python installation is required.
 
 | Platform | Package |
 | --- | --- |
-| Windows 10/11 x64 | `FalcoCV-1.3.3-windows-x64-setup.exe` (installer) or `FalcoCV-1.3.3-windows-x64.zip` (portable) |
-| Linux x86_64 | `FalcoCV-1.3.3-linux-x86_64.AppImage` or `FalcoCV-1.3.3-linux-x86_64.zip` |
+| Windows 10/11 x64 | `FalcoCV-1.3.4-windows-x64-setup.exe` (installer) or `FalcoCV-1.3.4-windows-x64.zip` (portable) |
+| Linux x86_64 | `FalcoCV-1.3.4-linux-x86_64.AppImage` or `FalcoCV-1.3.4-linux-x86_64.zip` |
 | Python 3.13 | `pip install falcocv` (wheel and sdist are attached to the release) |
 
 Download the latest release from
@@ -34,24 +34,23 @@ Linux / macOS:
 sha256sum -c SHA256SUMS.txt
 gpg --import FALCOCV_GPG_KEY.asc
 gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
-gpg --verify FalcoCV-1.3.3-linux-x86_64.AppImage.asc FalcoCV-1.3.3-linux-x86_64.AppImage
+gpg --verify FalcoCV-1.3.4-linux-x86_64.AppImage.asc FalcoCV-1.3.4-linux-x86_64.AppImage
 ```
 
 Windows PowerShell:
 
 ```powershell
-Get-FileHash .\FalcoCV-1.3.3-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\FalcoCV-1.3.4-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 Compare the hash with the matching line in `SHA256SUMS.txt`.
 
 ## Code signing
 
-Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org). Windows
-Authenticode signing is enabled once the project is approved by SignPath
-Foundation; until then, verify the SHA-256 checksums above. Linux release
-assets are signed with the FalcoCV GPG key.
+Windows binaries are currently unsigned. The SignPath Foundation application
+was declined until the project has broader adoption; FalcoCV plans to reapply
+when eligible. Verify the SHA-256 checksums above. Linux release assets and
+`SHA256SUMS.txt` are signed with the FalcoCV release GPG key.
 
 See the [code signing policy](../README.md#code-signing-policy) and the
 [privacy policy](PRIVACY.md).

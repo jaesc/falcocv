@@ -119,9 +119,9 @@ Then it:
    GPG secrets exist;
 4. creates or updates the GitHub release and uploads every asset.
 
-Windows Authenticode signing is added once SignPath Foundation approves the
-project. Until then the Windows binaries are unsigned and the release still
-succeeds.
+Windows Authenticode signing is currently unavailable: the SignPath
+Foundation application was declined until the project has broader adoption.
+Windows binaries remain unsigned and the release still succeeds.
 
 ### GPG secrets (one-time setup)
 
