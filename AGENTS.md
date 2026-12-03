@@ -759,19 +759,25 @@ no cross-compilation.
   The 13-tool 82000x4096 stress run plateaus at ~1.0 GB (+2 MB after
   warm-up); `scripts/memory_stress.py` and
   `tests/ui/test_memory_lifecycle.py` cover it.
-- **Post-memory-fix segfault**: tool configuration dialogs now close with
-  `deleteLater()` instead of `setParent(None)`.  The dialog owns a
-  `QOpenGLWidget` and Wayland surfaces; after the memory fix dropped the last
-  Python reference inside `closeEvent`, GC could destroy the dialog while Qt
-  was unwinding a close/focus/paint event.  Orphan services retire one
+- **Post-memory-fix segfault (reproduced)**: tool configuration dialogs must
+  close with `deleteLater()`, never `setParent(None)` or a dropped last
+  reference.  The dialog owns a `QOpenGLWidget` and Wayland surfaces; after
+  the memory fix dropped the last Python reference inside `closeEvent`, GC
+  freed the dialog during real pointer/drag handling.  Reproduced 2026-12-03
+  on `64228d3` with real Wayland input (Mutter RemoteDesktop + ScreenCast):
+  `SIGSEGV` in `QWidget::mapToGlobal(QPointF const&)` at
+  `libQt6Widgets` offset `0x1e2e79`, with the precursor warning
+  `ToolConfigDialog(...): No drag target set.`  The dangling `QWidget` is the
+  freed dialog.  A/B with the same 300 s harness: old code crashes at ~95 s;
+  only `deleteLater()` survives 300 s / 48 runs / 174 real drags; `91f21e5`
+  survives 300 s / 56 runs / 245 real drags.  Orphan services also retire one
   event-loop turn after `thread.finished`, replaced engines clear every
   `tool._execution_service`, and `Viewer3D` never calls GL without a valid
-  context.  The original crash left no core (apport discarded it); stress
-  with `tux_pins.cvj` reached 148 runs / 84 configurations / 38k camera ticks
-  in 900 s, and a second run kept four Block configurations open for 600 s,
-  with no crash.  Harnesses: `scripts/stress_tux_pins.py`,
-  `scripts/stress_service_lifecycle.py`, `scripts/stress_config_3d.py`,
-  `scripts/stress_viewer3d.py`.
+  context.  The original core was discarded by apport.  Repro branch:
+  `repro/segfault-3d-viewer` (`docs/REPRO_SEGFAULT.md`, `scripts/repro_segfault.py`,
+  `scripts/wayland_drive.py`).  Synthetic harnesses:
+  `scripts/stress_tux_pins.py`, `scripts/stress_service_lifecycle.py`,
+  `scripts/stress_config_3d.py`, `scripts/stress_viewer3d.py`.
 - Latest verification: `1107 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
