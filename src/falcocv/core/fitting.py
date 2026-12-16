@@ -150,6 +150,197 @@ def _robust_cutoff(residuals: np.ndarray) -> float:
     )
 
 
+#: The vectorised RANSAC screen is approximate; any candidate whose median
+#: residual is within this margin (pixels) of the approximate best is
+#: re-evaluated with the exact scalar models.  This keeps the selected model
+#: identical to the historical loop while removing most of its NumPy overhead.
+_RANSAC_EXACT_MARGIN = 1e-4
+_RANSAC_EXACT_TOP = 8
+
+
+def _exact_candidate_key(
+    points: np.ndarray,
+    sample,
+    model_fn,
+    residuals_fn,
+    min_keep: int,
+):
+    candidate = model_fn(points[sample])
+    if candidate is None:
+        return None, None
+    residuals = residuals_fn(points, *candidate)
+    ordered = np.sort(residuals)
+    core_size = max(min_keep, len(points) // 2)
+    core = ordered[:core_size]
+    count = len(ordered)
+    if count % 2:
+        median = float(ordered[count // 2])
+    else:
+        middle = count // 2
+        median = float((ordered[middle - 1] + ordered[middle]) / 2.0)
+    return (median, float(np.mean(core**2))), candidate
+
+
+def _select_least_median(
+    points: np.ndarray,
+    samples: np.ndarray,
+    keys,
+    model_fn,
+    residuals_fn,
+    min_keep: int,
+):
+    valid = [
+        (index, key)
+        for index, key in enumerate(keys)
+        if key is not None
+    ]
+    if not valid:
+        return None
+    valid.sort(key=lambda item: (item[1][0], item[1][1], item[0]))
+    best_median = valid[0][1][0]
+    chosen = {index for index, _ in valid[:_RANSAC_EXACT_TOP]}
+    for index, key in valid:
+        if key[0] <= best_median + _RANSAC_EXACT_MARGIN:
+            chosen.add(index)
+        else:
+            break
+    best_model, best_key = None, None
+    for index in sorted(chosen):
+        key, candidate = _exact_candidate_key(
+            points, samples[index], model_fn, residuals_fn, min_keep
+        )
+        if candidate is None:
+            continue
+        if best_key is None or key < best_key:
+            best_key, best_model = key, candidate
+    return best_model
+
+
+def _ransac_samples(
+    count: int,
+    sample_size: int,
+    iterations: int,
+    seed: int,
+) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    total = max(1, int(iterations))
+    samples = np.empty((total, sample_size), dtype=np.intp)
+    for index in range(total):
+        samples[index] = rng.choice(count, size=sample_size, replace=False)
+    return samples
+
+
+def _least_median_line(
+    points: np.ndarray,
+    iterations: int,
+    min_keep: int,
+    seed: int,
+):
+    samples = _ransac_samples(len(points), 2, iterations, seed)
+    pair = points[samples]
+    centroid = (pair[:, 0, :] + pair[:, 1, :]) / 2.0
+    centered = pair - centroid[:, None, :]
+    direction = centered[:, 1, :].copy()
+    norms = np.linalg.norm(direction, axis=1)
+    valid = norms >= 1e-12
+    if not valid.any():
+        return None
+    dirs = direction[valid] / norms[valid, None]
+    flip = (dirs[:, 0] < 0) | (
+        (np.abs(dirs[:, 0]) < 1e-12) & (dirs[:, 1] < 0)
+    )
+    dirs[flip] *= -1
+    centers = centroid[valid]
+    normals = np.column_stack([-dirs[:, 1], dirs[:, 0]])
+    diff = points[None, :, :] - centers[:, None, :]
+    residuals = np.abs(np.einsum("knd,kd->kn", diff, normals))
+    core_size = max(min_keep, len(points) // 2)
+    ordered = np.sort(residuals, axis=1)
+    core = ordered[:, :core_size]
+    if len(points) % 2:
+        medians = ordered[:, len(points) // 2]
+    else:
+        middle = len(points) // 2
+        medians = (ordered[:, middle - 1] + ordered[:, middle]) / 2.0
+    key2 = np.mean(core**2, axis=1)
+    keys = [None] * len(samples)
+    for position, index in enumerate(np.nonzero(valid)[0]):
+        keys[index] = (float(medians[position]), float(key2[position]))
+    return _select_least_median(
+        points, samples, keys, _line_model, _line_residuals, min_keep
+    )
+
+
+def _least_median_circle(
+    points: np.ndarray,
+    iterations: int,
+    min_keep: int,
+    seed: int,
+):
+    samples = _ransac_samples(len(points), 3, iterations, seed)
+    triple = points[samples]
+    centered = triple - triple.mean(axis=1, keepdims=True)
+    singular = np.linalg.svd(centered, compute_uv=False)
+    collinear = singular[:, -1] <= (
+        np.maximum(singular[:, 0], 1.0) * 1e-12
+    )
+    x = triple[:, :, 0]
+    y = triple[:, :, 1]
+    design = np.stack(
+        [2.0 * x, 2.0 * y, np.ones_like(x)], axis=2
+    )
+    target = x * x + y * y
+    design_singular = np.linalg.svd(design, compute_uv=False)
+    tolerance = 3 * np.finfo(float).eps * design_singular[:, 0]
+    rank = (design_singular > tolerance[:, None]).sum(axis=1)
+    valid = (~collinear) & (rank == 3)
+    solution = np.zeros((len(samples), 3), dtype=np.float64)
+    if valid.any():
+        try:
+            solution[valid] = np.linalg.solve(
+                design[valid], target[valid][..., None]
+            )[..., 0]
+        except np.linalg.LinAlgError:
+            for index in np.nonzero(valid)[0]:
+                try:
+                    solution[index] = np.linalg.solve(
+                        design[index], target[index]
+                    )
+                except np.linalg.LinAlgError:
+                    valid[index] = False
+    cx = solution[:, 0]
+    cy = solution[:, 1]
+    constant = solution[:, 2]
+    radius_sq = constant + cx * cx + cy * cy
+    valid &= np.isfinite(radius_sq) & (radius_sq > 0)
+    radii = np.sqrt(np.where(valid, radius_sq, 0.0))
+    valid &= np.isfinite(radii) & (radii <= _MAX_RADIUS)
+    centers = np.column_stack([cx, cy])
+    diff = points[None, :, :] - centers[:, None, :]
+    distances = np.sqrt(np.sum(diff * diff, axis=2))
+    residuals = np.abs(distances - radii[:, None])
+    keys = [None] * len(samples)
+    if valid.any():
+        valid_residuals = residuals[valid]
+        core_size = max(min_keep, len(points) // 2)
+        ordered = np.sort(valid_residuals, axis=1)
+        core = ordered[:, :core_size]
+        if len(points) % 2:
+            medians = ordered[:, len(points) // 2]
+        else:
+            middle = len(points) // 2
+            medians = (ordered[:, middle - 1] + ordered[:, middle]) / 2.0
+        key2 = np.mean(core**2, axis=1)
+        for position, index in enumerate(np.nonzero(valid)[0]):
+            keys[index] = (
+                float(medians[position]),
+                float(key2[position]),
+            )
+    return _select_least_median(
+        points, samples, keys, _circle_model, _circle_residuals, min_keep
+    )
+
+
 def _least_median_model(
     points: np.ndarray,
     model_fn,
@@ -160,6 +351,16 @@ def _least_median_model(
     seed: int,
 ):
     """RANSAC variant that ranks candidates by their median residual."""
+    if model_fn is _line_model and residuals_fn is _line_residuals:
+        selected = _least_median_line(points, iterations, min_keep, seed)
+        if selected is not None:
+            return selected
+    elif model_fn is _circle_model and residuals_fn is _circle_residuals:
+        selected = _least_median_circle(points, iterations, min_keep, seed)
+        if selected is not None:
+            return selected
+
+    # Generic / degenerate fallback: keep the historical scalar loop.
     rng = np.random.default_rng(seed)
     best_model, best_key = None, None
     core_size = max(min_keep, len(points) // 2)
