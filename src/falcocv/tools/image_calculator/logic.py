@@ -125,25 +125,6 @@ def _op_summary(op):
     return " | ".join(parts)
 
 
-#: Exact ``a * b / 255`` lookup used by the Multiply operation.  Building the
-#: table with the same float64 expression as the previous implementation keeps
-#: the truncation behaviour bit-for-bit identical while avoiding a full-image
-#: float64 pass.
-_MULTIPLY_LUT = None
-
-
-def _multiply_lut():
-    global _MULTIPLY_LUT
-    if _MULTIPLY_LUT is None:
-        values = np.arange(65536, dtype=np.float64)
-        left = values // 256
-        right = values % 256
-        _MULTIPLY_LUT = np.clip(
-            left * right / 255.0, 0, 255
-        ).astype(np.uint8)
-    return _MULTIPLY_LUT
-
-
 def _apply_op(img_a, img_b, op_type, params):
     if img_a is None:
         return None
@@ -204,20 +185,29 @@ def _apply_op(img_a, img_b, op_type, params):
         return cv2.absdiff(a, b)
 
     if op_type == "multiply":
-        index = (a.astype(np.uint16) << 8) | b.astype(np.uint16)
-        return _multiply_lut()[index]
+        # 255 * 255 = 65025 fits uint16.  Integer ``// 255`` keeps the exact
+        # truncating result of the previous float64 LUT without a 64k table or
+        # intermediate uint16 index arrays.
+        product = np.multiply(a, b, dtype=np.uint16)
+        product //= 255
+        return product.astype(np.uint8)
 
     if op_type == "divide":
         scale = params.get("scale", 1.0)
         reverse = params.get("reverse", False)
         epsilon = 1e-6
-        a_f = a.astype(np.float64)
-        b_f = b.astype(np.float64)
         if reverse:
-            d = np.divide(b_f, a_f + epsilon)
+            numerator = b.astype(np.float64)
+            denominator = a.astype(np.float64)
         else:
-            d = np.divide(a_f, b_f + epsilon)
-        return np.clip(d * scale, 0, 255).astype(np.uint8)
+            numerator = a.astype(np.float64)
+            denominator = b.astype(np.float64)
+        denominator += epsilon
+        np.divide(numerator, denominator, out=numerator)
+        if scale != 1.0:
+            numerator *= scale
+        np.clip(numerator, 0, 255, out=numerator)
+        return numerator.astype(np.uint8)
 
     if op_type == "max":
         return np.maximum(a, b)
@@ -229,8 +219,15 @@ def _apply_op(img_a, img_b, op_type, params):
         alpha = params.get("alpha", 0.5)
         beta = params.get("beta", 0.5)
         gamma = params.get("gamma", 0.0)
-        result = a.astype(np.float64) * alpha + b.astype(np.float64) * beta + gamma
-        return np.clip(result, 0, 255).astype(np.uint8)
+        result = a.astype(np.float64)
+        result *= alpha
+        other = b.astype(np.float64)
+        other *= beta
+        result += other
+        if gamma != 0.0:
+            result += gamma
+        np.clip(result, 0, 255, out=result)
+        return result.astype(np.uint8)
 
     if op_type == "bitwise_and":
         return cv2.bitwise_and(a, b)
