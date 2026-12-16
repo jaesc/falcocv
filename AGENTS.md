@@ -102,12 +102,15 @@ cpp/bin/       → local kernel build output (gitignored)
   (`tools/filters/pixel_map_editor.py`) only mutates the curve; the runtime
   never depends on how it was built.
 - **Exact image math** -> ImageCalculator `add`/`subtract`/`abs_diff`/
-  `add_constant` use OpenCV saturated ops (bit-exact).  `multiply` and
-  `multiply_constant` keep truncation through a 65536/256 LUT; do not replace
-  them with `cv2.multiply(scale=...)` or `convertScaleAbs`, which round.
-  Filters `color_conversion` uses `cv2.extractChannel` (same values as
-  `cv2.split`) and Sobel magnitude must not apply `np.abs` (`cv2.magnitude`
-  is already non-negative).
+  `add_constant` use OpenCV saturated ops (bit-exact).  `multiply` uses an
+  exact `uint16` product and integer `// 255` (same truncation as the old
+  float64 result; `multiply_constant` keeps its 256-entry LUT).  Do not
+  replace them with `cv2.multiply(scale=...)` or `convertScaleAbs`, which
+  round.  `divide` and `weighted_add` keep their `float64` arithmetic in
+  place; do not switch them to `float32` or OpenCV `addWeighted` without
+  exhaustive bit-exact tests.  Filters `color_conversion` uses
+  `cv2.extractChannel` (same values as `cv2.split`) and Sobel magnitude must
+  not apply `np.abs` (`cv2.magnitude` is already non-negative).
 - **Point-cloud bbox** -> `ensure_pointcloud_data` asks the native kernel for
   `bbox_center`/`bbox_size` in the same OpenMP pass; it costs ~1 ms on 13 MP
   and prevents the viewer from scanning the whole cloud in Python.
@@ -581,7 +584,12 @@ cpp/bin/       → local kernel build output (gitignored)
   cutoff from the contaminated least-squares fit, and never force-trim a
   clean mask down to `n - allowed`: with 2 of 9 calipers on a second edge a
   2.5x-median cutoff kept all 9 points and the line drifted to -3.3 deg with
-  RMS 10.3 px.  Rejected points must stay visible (Show Outliers).
+  RMS 10.3 px.  Rejected points must stay visible (Show Outliers).  The 200
+  RANSAC samples are screened in batch with the same seeded `rng.choice`
+  sequence; only the top candidates plus any within `_RANSAC_EXACT_MARGIN`
+  are re-evaluated with the exact scalar model/residual functions, so the
+  selected model stays identical to the historical loop.  Preserve the exact
+  shortlist and deterministic seed when touching it.
 - **CircleFit radius limits** -> `min_radius`/`max_radius` (px, `0` = off)
   reject a fit outside the expected range before publishing it.  A straight
   edge seen by the radial calipers fits a huge circle with a low RMS (radius
@@ -785,7 +793,7 @@ no cross-compilation.
   branch and its harness were removed after the root cause was isolated;
   `tests/ui/test_memory_lifecycle.py` guards the deferred dialog destruction
   and `scripts/memory_stress.py` covers the memory plateau.
-- Latest verification: `1107 passed, 11 skipped, 3 xfailed`; the 16 failures
+- Latest verification: `1169 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /
