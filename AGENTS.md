@@ -773,20 +773,19 @@ no cross-compilation.
   no page; the dialog has a search box and `page:<key>` internal links.
 - ShapeMatch performance history: `docs/shape_match_perf_log.md`.
 
-## Current handoff (2026-12-03)
+## Current handoff (2026-12-17)
 
-- `1.3.4` is the current release (tag `v1.3.4`); `main` and `dev` continue
-  from it.  `1.3.0` was published to PyPI but its Windows standalone bundle
-  was missing the native kernel, so it was superseded.  `1.3.2` tracks edits
-  made inside a Block as unsaved.  `1.3.3` adds the Fixture Overlay
-  X/Y/Angle composition, the Pixel Map transfer-curve filter, Depth Range
-  Loader dirty tracking and the 360 px record selector.  `1.3.4` fixes the
-  workflow orphan memory leak (10 GB OOM), fixes the reproduced 3D viewer
-  segfault (`ToolConfigDialog` freed during real drag handling), restores
-  ShapeMatch on low-contrast range images and its pre-gate coordinates,
-  defaults Height Blobs to the whole-blob centroid and maximum height, and
-  includes the A-E performance batches.  `dev` continues as the active
-  development branch.
+- `1.4.0` is the current release (tag `v1.4.0`); `main` and `dev` continue
+  from it.  It adds Color Range, Image Transform (static/dynamic point pairs),
+  Image File Writer (PNG/JPEG/BMP/TIFF/FCD/PLY plus companion results files),
+  translucent MASK overlays in Qt and web HMI, exact ImageCalculator
+  speedups, vectorized LineFit/CircleFit robust fitting, expanded help pages
+  with token/format/mode tables and search/audit coverage, and a release-first
+  README.  1.3.4 fixed the workflow orphan memory leak and the reproduced 3D
+  viewer segfault and carried the ShapeMatch/Height Blobs fixes; 1.3.3 added
+  Fixture Overlay X/Y/Angle composition, the Pixel Map filter, Depth Range
+  Loader dirty tracking and the 360 px record selector.  `dev` continues as
+  the active development branch.
 - **Release automation** -> `.github/workflows/release.yml` runs on `v*` tags.
   It builds CPython 3.13 wheels, the sdist, the Windows standalone
   installer/ZIP and the Linux AppImage/ZIP, publishes to PyPI, writes
