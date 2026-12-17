@@ -77,12 +77,16 @@ TOOL_HELP["Image Loader"] = {
         {"name": "sort_by", "default": '"Name"',
          "description": "Sort order when browsing a folder: 'Name' or 'Date'."},
         {"name": "current_index", "default": "0",
-         "description": "Index in the sorted file list. The tool advances this automatically on each execution."},
+         "description": "Index in the sorted file list. The tool advances this automatically on each execution when advance=True."},
+        {"name": "delay", "default": "0",
+         "description": "Loop delay in milliseconds shown in Folder mode for UI playback; it is stored with the job."},
     ],
     "notes": (
         "Supports common formats: PNG, JPEG, BMP, TIFF. In Folder mode the tool increments "
-        "current_index each time it runs (or when advance=True), making it easy to step through "
-        "a dataset by connecting a trigger or using the Step/Advance buttons."
+        "current_index when advance=True, cycling back to the first image at the end, making it "
+        "easy to step through a dataset by connecting a trigger or using the Step/Advance buttons. "
+        "BGRA and grayscale-plus-alpha inputs are normalized to BGR or grayscale; other dtypes "
+        "(for example 16-bit PNG) are kept as loaded. File mode does not use current_index."
     ),
     "see_also": ["GigE Camera"],
 }
@@ -103,8 +107,18 @@ TOOL_HELP["Depth/Range Loader"] = {
          "description": "Float32 single-channel depth map. Contains _3d_data (point cloud) if Generate 3D is enabled — toggle with 'Show 3D' checkbox in the viewer. Point-cloud colors are generated lazily when a 3D viewer opens."},
     ],
     "params": [
+        {"name": "mode", "default": '"File"',
+         "description": "'File' loads one depth file; 'Folder' browses a folder sequentially."},
         {"name": "file_path", "default": '""',
-         "description": "Path to a depth/range image file on disk."},
+         "description": "Path to a depth/range image file on disk (File mode)."},
+        {"name": "folder_path", "default": '""',
+         "description": "Folder with depth/range files (Folder mode)."},
+        {"name": "sort_by", "default": '"Name"',
+         "description": "Folder sort order: 'Name' or 'Date'."},
+        {"name": "current_index", "default": "0",
+         "description": "Current index in the sorted folder list. Advances on advance=True; not serialized in jobs."},
+        {"name": "delay", "default": "0",
+         "description": "Loop delay in milliseconds shown in Folder mode for UI playback; it is stored with the job."},
         {"name": "scale", "default": "1.0",
          "description": "Multiplier applied to raw integer/float depths for non-FCD inputs. Ignored for calibrated FCD v3 images."},
         {"name": "zero_as_invalid", "default": "True",
@@ -119,6 +133,10 @@ TOOL_HELP["Depth/Range Loader"] = {
          "description": "Added to Z after scaling to center the cloud (e.g. depth_range)."},
         {"name": "generate_3d", "default": "False",
          "description": "If True, converts the depth map to a 3D point cloud and attaches it as _3d_data on the VisionImage."},
+        {"name": "target_points", "default": "1000000",
+         "description": "Target point budget for the generated cloud when generate_3d is enabled."},
+        {"name": "show_all_points", "default": "False",
+         "description": "If True, keep every valid pixel when generating 3D (sets the effective target to 0)."},
     ],
     "notes": (
         "The depth map is always loaded as float32. For non-FCD inputs, the scale parameter "
@@ -149,24 +167,28 @@ TOOL_HELP["GigE Camera"] = {
          "description": "Live camera frame in BGR or grayscale format."},
     ],
     "params": [
-        {"name": "camera_type", "default": '"Simulation"',
+        {"name": "camera_type", "default": '"Hardware"',
          "description": "'Hardware' connects to a real camera. 'Simulation' uses a virtual camera for testing."},
         {"name": "cti_path", "default": '""',
          "description": "Path to the GenTL producer .cti file (provider-specific transport layer)."},
         {"name": "camera_serial", "default": '""',
          "description": "Serial number of the camera to connect. Leave empty to auto-select."},
-        {"name": "trigger_mode", "default": '"FreeRun"',
+        {"name": "trigger_mode", "default": '"SoftwareTrigger"',
          "description": "'FreeRun' streams continuously. 'SoftwareTrigger' waits for a software signal. 'HardwareTrigger' waits for an external hardware signal."},
-        {"name": "exposure_us", "default": "10000.0",
+        {"name": "exposure_us", "default": "20000.0",
          "description": "Exposure time in microseconds."},
         {"name": "output_format", "default": '"BGR"',
          "description": "Pixel format: 'BGR' for color, 'Gray' for monochrome."},
+        {"name": "custom_features", "default": "{}",
+         "description": "Optional GenICam feature overrides as a {FeatureName: ValueAsString} dictionary applied when connecting."},
     ],
     "notes": (
         "Thread-safe: camera acquisition runs in a separate thread to avoid blocking the UI. "
         "The tool uses a ring buffer of configurable size. In Simulation mode it generates "
         "test patterns so you can develop pipelines without a camera. "
-        "Custom GenICam features can be set via the 'custom_features' dict in advanced use."
+        "Custom GenICam features can be set via the 'custom_features' dict in advanced use. "
+        "If the camera cannot be opened or the requested format is unavailable, the tool reports "
+        "an acquisition error instead of returning an empty frame."
     ),
     "see_also": ["Image Loader", "Depth/Range Loader"],
 }
@@ -229,7 +251,9 @@ TOOL_HELP["Blob Detector"] = {
         {"name": "show_search_roi", "default": "True",
          "description": "Show the search region overlay."},
         {"name": "roi", "default": "[0, 0, 0, 0, 0]",
-         "description": "Search region [x, y, width, height, angle]. Zero width/height = full image."},
+         "description": "Search region [x, y, width, height, angle] in fixture coordinates. Zero width/height = full image."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays to the input image for downstream tools."},
     ],
     "result": {
         "class": "BlobResult",
@@ -254,8 +278,9 @@ TOOL_HELP["Filters"] = {
         "Applies a sequential pipeline of preprocessing filters to the input image. "
         "Each filter operates on the result of the previous one, allowing complex "
         "processing chains like blur → threshold → morphology in a single tool. "
-        "Supports Gaussian/Median/Bilateral blur, sharpen, morphology, threshold, "
-        "CLAHE, and normalization. All filters operate within a global ROI and the "
+        "Supports Gaussian/Median/Bilateral blur, sharpen, Sobel, Canny, morphology, "
+        "threshold, CLAHE, normalize, equalize, color conversion, invert, resize, "
+        "rotate/flip and Pixel Map. All filters operate within a global ROI and the "
         "result can be output as the full image (with ROI warped back) or ROI-only."
     ),
     "inputs": [
@@ -485,16 +510,30 @@ TOOL_HELP["Histogram"] = {
     ],
     "params": [
         {"name": "bin_mode", "default": '"Auto"',
-         "description": "'Auto' selects bin count based on bit depth (256 for 8-bit, 4096 for 12-bit, etc.)."},
+         "description": "'Auto' selects bin count based on bit depth (256 for 8-bit, 4096 for 12-bit, etc.) and uses the finite min/max range for float range images."},
         {"name": "num_bins", "default": "256",
          "description": "Custom bin count when bin_mode is not Auto."},
-
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]",
+         "description": "Region of interest [x, y, width, height, angle] in fixture coordinates. Zero = full image."},
+        {"name": "output_width", "default": "800",
+         "description": "Width of the rendered histogram plot image."},
+        {"name": "output_height", "default": "600",
+         "description": "Height of the rendered histogram plot image."},
+        {"name": "enable_output_image", "default": "True",
+         "description": "If False, only the statistics result is published and output image is None."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Copy this tool's overlays to the input image."},
     ],
     "notes": (
         "The histogram image output is a plot (not the raw data). Use the results "
-        "output to access statistical values in downstream tools."
+        "output to access statistical values in downstream tools. For integer images "
+        "with one bin per value, mean/std/min/max are computed from the histogram "
+        "itself and match the image exactly; float range images keep their exact "
+        "finite-array statistics even though the plot uses 256 bins. Results contain "
+        "mean, std_dev, min_val, max_val, median_val and bins as a single "
+        "HistogramResult. The ROI is applied before computing the histogram."
     ),
-    "see_also": ["Filters", "Blob Detector"],
+    "see_also": ["Filters", "Blob Detector", "Color Range"],
 }
 
 TOOL_HELP["Template Match"] = {
@@ -545,20 +584,36 @@ TOOL_HELP["Template Match"] = {
          "description": "Maximum number of matches to return."},
         {"name": "min_results", "default": "1",
          "description": "Minimum number of matches required. 0 disables the check; below the minimum the tool is marked as failed."},
-        {"name": "is_trained", "default": "False",
-         "description": "Whether a template has been captured."},
         {"name": "origin_x", "default": "0.0",
          "description": "User-defined origin X offset from template center."},
         {"name": "origin_y", "default": "0.0",
          "description": "User-defined origin Y offset from template center."},
         {"name": "act_as_fixture", "default": "False",
-         "description": "If True, the match position/angle is applied as a fixture transform on the output image."},
+         "description": "If True, the best match position/angle is applied as the output fixture."},
         {"name": "fixture_use_x", "default": "True",
          "description": "Copy the match X into the output fixture X."},
         {"name": "fixture_use_y", "default": "True",
          "description": "Copy the match Y into the output fixture Y."},
         {"name": "fixture_use_angle", "default": "True",
          "description": "Copy the match angle into the output fixture angle."},
+        {"name": "show_labels", "default": "True",
+         "description": "Draw match index and score labels."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROI outline when it is smaller than the image."},
+        {"name": "show_overlays", "default": "True",
+         "description": "Master overlay visibility switch for the output image."},
+        {"name": "show_found_region", "default": "True",
+         "description": "Draw the matched template region rectangle."},
+        {"name": "show_found_origin", "default": "True",
+         "description": "Draw axes at the matched origin."},
+        {"name": "range_vmin", "default": "None",
+         "description": "Training range minimum for 2D float range inputs; computed automatically when training and persisted for inference."},
+        {"name": "range_vmax", "default": "None",
+         "description": "Training range maximum for 2D float range inputs; computed automatically when training and persisted for inference."},
+        {"name": "range_zero_invalid", "default": "True",
+         "description": "Treat zero-valued pixels as invalid when normalizing non-FCD 2D float range inputs."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays to the input image for downstream tools."},
     ],
     "result": {
         "class": "TemplateMatchResult",
@@ -572,13 +627,18 @@ TOOL_HELP["Template Match"] = {
         ],
     },
     "notes": (
-        "Training captures the reference template. The search then finds all instances of that template "
-        "in the search ROI. The origin point lets you define a specific reference location (e.g., a "
-        "corner of the part) rather than the center of the template. "
-        "When act_as_fixture is enabled, the output image's fixture (x, y, angle) is set from the "
-        "best match, so downstream tools operate in the part's coordinate system."
+        "Training captures the reference template; the template image and training state are stored "
+        "inside the tool parameters so the job loads without external files. The search then finds "
+        "instances of the template in the search ROI over the configured angle/scale/pyramid range. "
+        "The origin point lets you define a specific reference location (for example a part corner) "
+        "rather than the template center. For 2D float range inputs, range_vmin/range_vmax are "
+        "computed from all valid training pixels (range_zero_invalid treats 0 as invalid) and "
+        "persisted so inference uses the same grayscale normalization. When act_as_fixture is "
+        "enabled, the output image fixture is composed from the best match using only the selected "
+        "X/Y/Angle components; the angle is normalized to [-180, 180]. Use Shape Match when edges, "
+        "not appearance, should drive the match."
     ),
-    "see_also": ["Blob Detector", "Python Script"],
+    "see_also": ["Shape Match", "Blob Detector", "Filters"],
 }
 
 TOOL_HELP["Barcode Decoder"] = {
@@ -604,32 +664,60 @@ TOOL_HELP["Barcode Decoder"] = {
     "params": [
         {"name": "code_type", "default": '"Auto"',
          "description": "Detection mode: Auto, QR Code, Barcode 1D, DataMatrix, or ArUco."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]",
+         "description": "Search region [x, y, width, height, angle] in fixture coordinates. Zero = full image."},
+        {"name": "max_count", "default": "1",
+         "description": "Maximum codes returned (0 = unlimited). Results are truncated to this count."},
         {"name": "min_results", "default": "1",
          "description": "Minimum number of codes required. 0 disables the check; below the minimum the tool is marked as failed."},
-        {"name": "roi", "default": "[0, 0, 0, 0, 0]",
-         "description": "Search region [x, y, width, height, angle]."},
+        {"name": "show_overlays", "default": "True",
+         "description": "Master overlay visibility switch for the output image."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROI when it is smaller than the image."},
+        {"name": "show_found_region", "default": "True",
+         "description": "Draw the detected code contour/bounding region."},
+        {"name": "show_labels", "default": "True",
+         "description": "Draw the code index, format and decoded text."},
+        {"name": "show_found_origin", "default": "True",
+         "description": "Draw the center point of each decoded code."},
+        {"name": "act_as_fixture", "default": "False",
+         "description": "Use the first decoded code's center and angle as the output fixture."},
+        {"name": "fixture_use_x", "default": "True",
+         "description": "Replace the output fixture X with the first code's X."},
+        {"name": "fixture_use_y", "default": "True",
+         "description": "Replace the output fixture Y with the first code's Y."},
+        {"name": "fixture_use_angle", "default": "True",
+         "description": "Replace the output fixture angle with the first code's angle."},
+        {"name": "fixture_angle_offset", "default": "0.0",
+         "description": "Angle correction added when acting as fixture (for example 90 for square 2D codes)."},
         {"name": "qr_params.eps_x", "default": "0.1",
-         "description": "QR code X-axis noise tolerance."},
+         "description": "QR code X-axis position noise tolerance."},
         {"name": "qr_params.eps_y", "default": "0.1",
-         "description": "QR code Y-axis noise tolerance."},
-        {"name": "datamatrix_params.timeout_ms", "default": "500",
-         "description": "DataMatrix decode timeout in milliseconds."},
-        {"name": "datamatrix_params.shrink", "default": "2",
+         "description": "QR code Y-axis position noise tolerance."},
+        {"name": "barcode_params.downsampling_threshold", "default": "512",
+         "description": "Downsample threshold used by the Auto/1D preprocessing path."},
+        {"name": "barcode_params.gradient_threshold", "default": "64",
+         "description": "Gradient threshold kept in the legacy 1D parameter dictionary."},
+        {"name": "dmtx_params.shrink", "default": "2",
          "description": "Downsample factor for DataMatrix scanning. Higher = faster but may miss small codes."},
-        {"name": "datamatrix_params.max_count", "default": "1",
-         "description": "Max codes to find. 1 = stop as soon as one is found."},
-        {"name": "datamatrix_params.enable_sharpening", "default": "True",
-         "description": "Apply unsharp mask before DataMatrix detection."},
-        {"name": "datamatrix_params.enable_adaptive_thresh", "default": "False",
-         "description": "Apply adaptive threshold before DataMatrix detection."},
-        {"name": "barcode_1d_params", "default": "—",
-         "description": "No configurable parameters for 1D detection."},
+        {"name": "dmtx_params.timeout_ms", "default": "500",
+         "description": "DataMatrix decode timeout in milliseconds."},
+        {"name": "dmtx_params.enable_sharpening", "default": "True",
+         "description": "Apply an unsharp mask before DataMatrix detection."},
         {"name": "aruco_params.dict_name", "default": '"DICT_6X6_250"',
-         "description": "ArUco dictionary."},
+         "description": "ArUco dictionary used for ArUco and Auto modes."},
         {"name": "aruco_params.cornerRefinementMethod", "default": "0",
-         "description": "0=NONE, 1=SUBPIX, 2=CONTOUR, 3=APRILTAG."},
+         "description": "ArUco corner refinement: 0=NONE, 1=SUBPIX, 2=CONTOUR, 3=APRILTAG."},
+        {"name": "aruco_params.detectInvertedMarker", "default": "False",
+         "description": "Also detect ArUco markers with inverted black/white polarity."},
         {"name": "preprocessing.strategy", "default": '"no_clahe_then_fallback"',
-         "description": "CLAHE strategy: no_clahe_then_fallback, always_clahe, or always_no_clahe."},
+         "description": "CLAHE strategy: no_clahe_then_fallback (try raw then CLAHE), always_clahe, or always_no_clahe."},
+        {"name": "preprocessing.clahe_clip_limit", "default": "2.0",
+         "description": "CLAHE clip limit used by the preprocessing fallback."},
+        {"name": "preprocessing.clahe_tile_pct", "default": "2.0",
+         "description": "CLAHE tile grid percentage used by the preprocessing fallback."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays to the input image for downstream tools."},
     ],
     "result": {
         "class": "CodeResult",
@@ -637,20 +725,23 @@ TOOL_HELP["Barcode Decoder"] = {
             {"name": "id", "type": "int", "description": "Result index."},
             {"name": "x", "type": "float", "description": "Center X coordinate (image pixels)."},
             {"name": "y", "type": "float", "description": "Center Y coordinate (image pixels)."},
-            {"name": "angle", "type": "float", "description": "Rotation of the detected code (degrees)."},
+            {"name": "w, h", "type": "float", "description": "Detected code width and height in image pixels."},
+            {"name": "angle", "type": "float", "description": "Rotation of the detected code (degrees, framework clockwise convention)."},
             {"name": "text", "type": "str", "description": "Decoded text/string content."},
             {"name": "format", "type": "str", "description": "Code format (QR, Barcode 1D, DataMatrix, ArUco:dict)."},
             {"name": "quality", "type": "float", "description": "Decode quality score."},
         ],
     },
     "notes": (
-        "In Auto mode, all detector backends run with IoU-based deduplication. "
-        "Select a specific code type to avoid running backends unnecessarily. "
-        "DataMatrix detection can struggle with large full-resolution images. "
-        "Use the shrink parameter to speed up full-image scans. "
-        "ArUco markers support 20 dictionary types plus AprilTag variants."
+        "In Auto mode, backends are tried in order (fast 1D first, then QR with zxing fallback, "
+        "DataMatrix and ArUco) on the original and CLAHE-preprocessed ROI; overlapping detections "
+        "are deduplicated with IoU. Select a specific code type to avoid unnecessary work. "
+        "DataMatrix can be slow on large full-resolution images: increase shrink or limit the ROI. "
+        "Results are in image-pixel space; when act_as_fixture is enabled the first code sets the "
+        "selected fixture components and the angle is normalized to [-180, 180]. Downstream ROIs "
+        "use the resulting fixture coordinates."
     ),
-    "see_also": ["Template Match"],
+    "see_also": ["OCR", "Template Match", "Image Transform"],
     "barcode_types": {
         "auto": {
             "name": "Auto",
@@ -685,9 +776,7 @@ TOOL_HELP["Barcode Decoder"] = {
             "params_detail": [
                 {"name": "Timeout", "detail": "Maximum decode time in ms. Increase for large images."},
                 {"name": "Shrink", "detail": "Downsample factor. 1=full res, 2=half. Higher=faster but may miss small codes."},
-                {"name": "Max Count", "detail": "Stop after finding this many codes. 1=fastest."},
                 {"name": "Enable Sharpening", "detail": "Apply unsharp mask before detection. Helps with blurry codes."},
-                {"name": "Enable Adaptive Threshold", "detail": "Use adaptive threshold. Helps with uneven lighting."},
             ],
             "when_to_use": "Electronics manufacturing, medical devices, automotive DPM marks.",
             "limitations": "Large full-resolution scans can be slow. Use Shrink and Max Count for speed.",
@@ -730,13 +819,15 @@ TOOL_HELP["Measurement"] = {
     ],
     "params": [
         {"name": "overlay_measurements", "default": "[]",
-         "description": "List of measurement rows. Each row has: enabled, mode, source1/2, ref_id1/2, type1/2, strategy1/2, color, thickness."},
+         "description": "List of measurement rows. Each row has: enabled, mode, source1/2 (upstream tool), ref_id1/2, type1/2, strategy1/2, color and thickness."},
         {"name": "pixels_per_mm", "default": "1.0",
-         "description": "Calibration factor. Results are reported in mm when set, otherwise in pixels."},
-        {"name": "show_overlays", "default": "True",
-         "description": "Show all overlay primitives in the viewer."},
+         "description": "Calibration factor used to convert pixel measurements: distances divide by it and areas by its square. 1.0 reports pixel-equivalent values while keeping the result unit label."},
+        {"name": "show_measurement_lines", "default": "True",
+         "description": "Draw the measurement line for distance rows and the highlighted line overlays for angle rows."},
         {"name": "show_labels", "default": "True",
-         "description": "Show measurement value labels."},
+         "description": "Show the measurement value label next to each measured feature."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's measurement overlays onto the input image."},
     ],
     "result": {
         "class": "MeasurementResult",
@@ -752,21 +843,25 @@ TOOL_HELP["Measurement"] = {
         ],
     },
     "notes": (
-        "Measurements operate on overlay primitives generated by other tools (edge detection, "
-        "blob detector, pattern matcher, etc.). The measurement mode determines which primitives "
-        "are compatible: distance works with most types, angle requires two lines, single-element "
-        "modes (area, perimeter, radius, diameter, width, height) operate on one primitive. "
-        "Set pixels_per_mm for real-world units; leave at 1.0 for pixel measurements."
+        "Measurements operate on overlay primitives generated by other tools (Edge Detection, "
+        "Blob Detector, Template Match, Line Fit, Circle Fit, etc.). Each row selects its source "
+        "tool, ref_id and element type; unresolved or incompatible rows are reported as errors. "
+        "Distance works with point-like and closed primitives using center/closest/farthest/"
+        "perimeter/centroid strategies; angle requires two lines; single-element modes (area, "
+        "perimeter, radius, diameter, width, height) operate on one compatible primitive. "
+        "Width and height are the ROI's width and height fields (not sorted by length). "
+        "pixels_per_mm scales distance/perimeter values and squares the factor for areas; leave "
+        "at 1.0 when working in pixels. Result coordinates and labels are in image-pixel space."
     ),
-    "see_also": ["Blob Detector", "Template Match", "Filters"],
+    "see_also": ["Blob Detector", "Edge Detection", "Line Fit", "Circle Fit", "Template Match"],
     "measurement_modes": {
         "distance": {
             "name": "Distance",
-            "how_it_works": "Measures the Euclidean distance between two points selected from overlay primitives. Each point can use a different strategy (center, closest, farthest, edge0, edge1) to determine the reference location.",
-            "effect": "Returns the distance in mm (if calibrated) between two reference points.",
+            "how_it_works": "Measures the Euclidean distance between two reference points selected from overlay primitives. Each side can use a different strategy to choose its reference point.",
+            "effect": "Returns the distance between the two reference points, divided by pixels_per_mm.",
             "params_detail": [
                 {"name": "Element 1/2", "detail": "Overlay primitive (point, axes, line, circle, ROI, contour, polygon)."},
-                {"name": "Strategy", "detail": "How the point is selected: center, closest, farthest, edge0, edge1."},
+                {"name": "Strategy", "detail": "Point selection: center for point/axes/circle/ROI; center, closest or farthest for lines; perimeter for ROI; centroid or closest for contour/polygon."},
             ],
             "when_to_use": "Measuring gap widths, part dimensions, feature spacing.",
             "limitations": "Accuracy depends on pixels_per_mm calibration. Requires two defined overlay primitives.",
@@ -777,7 +872,7 @@ TOOL_HELP["Measurement"] = {
             "effect": "Returns the angle in degrees between the two lines (0° = parallel, 90° = perpendicular).",
             "params_detail": [
                 {"name": "Element 1/2", "detail": "Line overlay primitive only."},
-                {"name": "Strategy", "detail": "How the line reference is selected (center, closest, farthest, edge0, edge1)."},
+                {"name": "Strategy", "detail": "Not used for the angle value; the acute angle between the line directions is returned."},
             ],
             "when_to_use": "Checking part alignment, perpendicularity, chamfer angles.",
             "limitations": "Both elements must be lines. Result is in degrees, not mm.",
@@ -824,23 +919,23 @@ TOOL_HELP["Measurement"] = {
         },
         "width": {
             "name": "Width",
-            "how_it_works": "Measures the width of a rectangular ROI primitive along its short axis.",
-            "effect": "Returns the width in mm (if calibrated) or px.",
+            "how_it_works": "Reads the width field of a rectangular ROI primitive and divides it by pixels_per_mm.",
+            "effect": "Returns the ROI width in the calibrated unit (mm label by default).",
             "params_detail": [
                 {"name": "Element", "detail": "ROI primitive only."},
             ],
             "when_to_use": "Measuring rectangular part widths, gap widths in rectangular regions.",
-            "limitations": "Only works with ROI primitives. Width = shorter dimension of the ROI.",
+            "limitations": "Only works with ROI primitives. Width is the ROI's width field, independent of rotation.",
         },
         "height": {
             "name": "Height",
-            "how_it_works": "Measures the height of a rectangular ROI primitive along its long axis.",
-            "effect": "Returns the height in mm (if calibrated) or px.",
+            "how_it_works": "Reads the height field of a rectangular ROI primitive and divides it by pixels_per_mm.",
+            "effect": "Returns the ROI height in the calibrated unit (mm label by default).",
             "params_detail": [
                 {"name": "Element", "detail": "ROI primitive only."},
             ],
             "when_to_use": "Measuring rectangular part heights, strip lengths.",
-            "limitations": "Only works with ROI primitives. Height = longer dimension of the ROI.",
+            "limitations": "Only works with ROI primitives. Height is the ROI's height field, independent of rotation.",
         },
     },
 }
@@ -915,6 +1010,30 @@ TOOL_HELP["Color Range"] = {
             {"name": "bbox_width, bbox_height", "type": "float", "description": "Size of the mask bounding box in image pixels."},
         ],
     },
+    "tables": [
+        {
+            "title": "HSV Bounds",
+            "headers": ["Parameter", "Range", "Behavior"],
+            "code_columns": [0, 1],
+            "rows": [
+                [
+                    "h_min / h_max",
+                    "0-179",
+                    "Normal interval when h_min <= h_max. When h_min > h_max the interval wraps across 0/179, selecting reds on both sides.",
+                ],
+                [
+                    "s_min / s_max",
+                    "0-255",
+                    "Saturation interval. An inverted range (s_min > s_max) selects no pixels.",
+                ],
+                [
+                    "v_min / v_max",
+                    "0-255",
+                    "Value/brightness interval. An inverted range (v_min > v_max) selects no pixels.",
+                ],
+            ],
+        },
+    ],
     "notes": (
         "Processing order: optional Gaussian blur -> BGR/gray to HSV -> HSV "
         "threshold -> morphological opening -> closing -> optional inversion. "
@@ -972,6 +1091,30 @@ TOOL_HELP["Image Transform"] = {
          "description": "Border handling: 'Constant' (with fill value), 'Replicate' or 'Reflect'."},
     ],
     "result": None,
+    "tables": [
+        {
+            "title": "Transform Modes",
+            "headers": ["Mode", "Inputs", "Output Size", "Behavior"],
+            "code_columns": [0],
+            "rows": [
+                ["Rotate", "angle, center", "Same / Auto / Custom", "Positive angles rotate clockwise on screen. Auto/Custom recenter the transformed content."],
+                ["Scale", "scale_x, scale_y, anchor", "Same / Auto / Custom", "Per-axis factors; negative values mirror. Zero factors are rejected. Auto/Custom recenter content."],
+                ["Translate", "dx, dy", "Same / Custom", "Moves pixels by the offset; Auto is not available."],
+                ["Affine", "3 point pairs", "Same / Custom", "6-DOF transform: rotation, scale, shear and translation; parallel lines stay parallel. Uses warpAffine."],
+                ["Perspective", "4 point pairs", "Same / Custom", "8-DOF homography; can rectify keystone/foreshortening. Horizon-crossing mappings are rejected. Uses warpPerspective."],
+            ],
+        },
+        {
+            "title": "Point References",
+            "headers": ["Mode", "Space", "Resolution"],
+            "code_columns": [0, 1],
+            "rows": [
+                ["Static", "Fixture", "Converted once to input image pixels with the input fixture."],
+                ["Static", "Image", "Used directly as input image pixels."],
+                ["Dynamic", "Image", "Selected point-like overlay in the current input image (POINT/AXES/CIRCLE/ROI/LINE center); already image pixels and never fixture-corrected twice."],
+            ],
+        },
+    ],
     "notes": (
         "Static points in 'Fixture' space are converted to input image pixels "
         "with the current input fixture; static 'Image' points and Dynamic "
@@ -1055,6 +1198,19 @@ TOOL_HELP["Image File Writer"] = {
                 ],
                 ["{width}", "Input image width", "2448"],
                 ["{height}", "Input image height", "2048"],
+            ],
+        },
+        {
+            "title": "Output Formats",
+            "headers": ["Format", "Extension", "Primary Output", "Notes"],
+            "code_columns": [0, 1],
+            "rows": [
+                ["PNG", ".png", "Image", "8-bit or 16-bit image. Save overlays applies to 8-bit visual images."],
+                ["JPEG", ".jpg", "Image", "8-bit only; JPEG Quality applies. Depth and PLY inputs reject."],
+                ["BMP", ".bmp", "Image", "8-bit image. Depth rejects."],
+                ["TIFF", ".tiff", "Image", "8-bit image or raw uint16 depth (uncalibrated)."],
+                ["FCD", ".fcd", "Depth image", "Calibrated raw uint16 depth with LZ4 payload and current image calibration."],
+                ["PLY", ".ply", "Point cloud", "ASCII point cloud from existing _3d_data or generated from depth; PLY Options apply."],
             ],
         },
         {
@@ -1144,13 +1300,12 @@ TOOL_HELP["Edge Detection"] = {
          "description": "Polarity of the second edge in Edge Pair mode."},
         {"name": "single_polarity", "default": '"Any"',
          "description": "Polarity for Single Edge mode: 'Dark→Light', 'Light→Dark', or 'Any'."},
-        {"name": "edge_threshold", "default": "30",
+        {"name": "edge_threshold", "default": "5",
          "description": "Minimum gradient magnitude to consider as an edge (1-255)."},
         {"name": "min_results", "default": "1",
          "description": "Minimum number of edges required. 0 disables the check; below the minimum the tool is marked as failed."},
-        {"name": "projection_half_height", "default": "2",
-         "description": "Number of pixels to average perpendicularly to the scan direction. "
-                        "Higher values smooth noise but reduce spatial resolution."},
+        {"name": "gaussian_sigma", "default": "1.0",
+         "description": "Gaussian smoothing sigma applied to the 1D profile before the central-difference gradient. Values <= 0.1 skip smoothing."},
         {"name": "min_edge_width", "default": "3",
          "description": "Minimum distance in pixels between the two edges (Edge Pair mode)."},
         {"name": "max_edge_width", "default": "9999",
@@ -1172,6 +1327,8 @@ TOOL_HELP["Edge Detection"] = {
          "description": "Show text labels with coordinates and polarity."},
         {"name": "show_width_line", "default": "True",
          "description": "Draw the width line connecting both edges with a label (Edge Pair mode)."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Copy this tool's overlays onto the input image for downstream tools."},
     ],
     "result": {
         "class": "EdgePairResult / SingleEdgeResult",
@@ -1185,12 +1342,15 @@ TOOL_HELP["Edge Detection"] = {
         ],
     },
     "notes": (
-        "The algorithm projects a band of pixels perpendicular to the scan axis into a 1D intensity "
-        "profile, then finds edges by gradient polarity. This is orders of magnitude faster than "
-        "running a full 2D edge detector (Canny/Sobel) on the entire ROI. "
-        "Rotation is handled via affine warping during ROI extraction. "
-        "The scan direction is always along the ROI's long axis. Arrow points from start to end. "
-        "Sub-pixel interpolation uses parabolic fitting around the peak gradient sample."
+        "The ROI is sampled in its local frame: the ROI width is the U axis (averaged into the "
+        "profile) and the ROI height is the V axis (the scan direction). The profile averages along "
+        "U, smooths with gaussian_sigma, takes a central-difference gradient and finds peaks by "
+        "polarity; Dark→Light means the signal brightens along the local +V scan direction. "
+        "The direction arrow points along +V. This is much faster than running a full 2D edge "
+        "detector over the ROI. Rotation is handled during ROI extraction, so the ROI angle is in "
+        "fixture coordinates. Sub-pixel refinement uses parabolic fitting around the peak gradient "
+        "sample; single-pixel modes return one edge, Edge Pair returns the first matching pair within "
+        "min_edge_width..max_edge_width."
     ),
     "see_also": ["Blob Detector", "Measurement", "Template Match"],
 }
@@ -1203,12 +1363,13 @@ TOOL_HELP["Line Fit"] = {
     "purpose": (
         "Finds a straight edge with a caliper array inside the search ROI: "
         "N parallel calipers measure subpixel edge positions across the ROI "
-        "and a robust total-least-squares fit returns the line.  It can also "
-        "fit existing overlay/contour points."
+        "and a robust total-least-squares fit returns the line. The only "
+        "point source is the caliper array; there is no overlay/contour-point "
+        "input mode."
     ),
     "inputs": [
-        {"name": "input image", "type": "VisionImage",
-         "description": "Image the calipers sample (or whose overlays provide points)."},
+        {"name": "input image", "type": "VisionImage / ndarray",
+         "description": "Image the calipers sample."},
 
     ],
     "outputs": [
@@ -1220,7 +1381,7 @@ TOOL_HELP["Line Fit"] = {
     ],
     "params": [
         {"name": "roi", "default": "[0, 0, 0, 0, 0]",
-         "description": "Caliper search region in fixture coordinates: line = long side along the line, circle = centred on the circle. Required."},
+         "description": "Caliper search region in fixture coordinates. The ROI width is the line/fit direction and the ROI height is the cross-scan direction. Required."},
         {"name": "caliper_count", "default": "9",
          "description": "Number of parallel calipers distributed along the ROI width."},
         {"name": "caliper_width", "default": "5.0",
@@ -1249,9 +1410,23 @@ TOOL_HELP["Line Fit"] = {
          "description": "RANSAC iterations."},
         {"name": "min_points", "default": "2",
          "description": "Fail when fewer candidate points are available."},
+        {"name": "min_results", "default": "1",
+         "description": "Minimum number of line fits required (0 or 1); below the minimum the tool is marked as failed."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROI outline on the output image."},
+        {"name": "show_fit_line", "default": "True",
+         "description": "Draw the fitted line and its center point."},
+        {"name": "show_inliers", "default": "True",
+         "description": "Draw the caliper edge points used by the final fit in green."},
+        {"name": "show_outliers", "default": "False",
+         "description": "Draw rejected caliper points in red."},
+        {"name": "show_labels", "default": "True",
+         "description": "Show angle and RMS label next to the fitted line."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays onto the input image for downstream tools."},
     ],
     "notes": (
-        "The ROI is required: the long side is the fit direction "
+        "The ROI is required: the width axis is the fit direction "
         "and the calipers scan across the short side.  The profile follows "
         "the ROI's local V axis, so Dark→Light means the edge brightens "
         "towards the ROI's local bottom.  The angle follows the measurement "
@@ -1275,8 +1450,8 @@ TOOL_HELP["Circle Fit"] = {
         "an algebraic least-squares fit returns the circle."
     ),
     "inputs": [
-        {"name": "input image", "type": "VisionImage",
-         "description": "Image the calipers sample."},
+        {"name": "input image", "type": "VisionImage / ndarray",
+         "description": "Image the radial calipers sample."},
 
     ],
     "outputs": [
@@ -1288,7 +1463,7 @@ TOOL_HELP["Circle Fit"] = {
     ],
     "params": [
         {"name": "roi", "default": "[0, 0, 0, 0, 0]",
-         "description": "Caliper search region in fixture coordinates: line = long side along the line, circle = centred on the circle. Required."},
+         "description": "Caliper search region in fixture coordinates, centred on the circle. Required."},
         {"name": "caliper_count", "default": "16",
          "description": "Number of radial calipers around the ROI centre."},
         {"name": "caliper_width", "default": "3.0",
@@ -1325,6 +1500,22 @@ TOOL_HELP["Circle Fit"] = {
          "description": "RANSAC iterations."},
         {"name": "min_points", "default": "3",
          "description": "Fail when fewer candidate points are available."},
+        {"name": "min_results", "default": "1",
+         "description": "Minimum number of circle fits required (0 or 1); below the minimum the tool is marked as failed."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROI outline on the output image."},
+        {"name": "show_fit_circle", "default": "True",
+         "description": "Draw the fitted circle."},
+        {"name": "show_center", "default": "True",
+         "description": "Draw the fitted circle center point."},
+        {"name": "show_inliers", "default": "True",
+         "description": "Draw the caliper edge points used by the final fit in green."},
+        {"name": "show_outliers", "default": "False",
+         "description": "Draw rejected caliper points in red."},
+        {"name": "show_labels", "default": "True",
+         "description": "Show radius and RMS label next to the fitted circle."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays onto the input image for downstream tools."},
     ],
     "notes": (
         "The ROI is required: draw it around the circle and "
@@ -1362,12 +1553,11 @@ TOOL_HELP["Python Script"] = {
          "description": "Embedded Python code. The template shows the expected CustomTool class structure."},
         {"name": "script_path", "default": '""',
          "description": "Path to an external Python file (alternative to embedded code)."},
-        {"name": "port_metadata", "default": "{}",
-         "description": "Input and output ports with their kind (Image, Plane, Results or Any). Ports are created and typed in the Terminals tab."},
     ],
     "notes": (
         "The script must define a CustomTool subclass with __init__() and process(inputs) methods. "
         "Access inputs by name via the inputs dict. Set outputs with self.set_output(name, value). "
+        "Ports are created and typed in the Terminals tab; each port has kind Image, Plane, Results or Any. "
         "Live objects and callbacks passed by the HMI are available as self.engine['name'] "
         "(for example self.engine['log'] for the HMI log callback or self.engine['plc']). "
         "Draw overlays with self.draw_*() methods. "
@@ -1436,6 +1626,8 @@ TOOL_HELP["Height Blobs 3D"] = {
          "description": "4 or 8 neighbours for connected components."},
         {"name": "min_points", "default": "3",
          "description": "Minimum pixels per blob."},
+        {"name": "max_blobs", "default": "100",
+         "description": "Maximum number of height blobs returned; the largest/strongest are kept."},
         {"name": "watershed", "default": "False",
          "description": "Split touching blobs using a distance-transform watershed."},
         {"name": "watershed_erode_px", "default": "2",
@@ -1448,6 +1640,18 @@ TOOL_HELP["Height Blobs 3D"] = {
          "description": "none, x, y, h, area or grid. grid automatically detects the row/column orientation, then orders rows and columns."},
         {"name": "sort_descending", "default": "False",
          "description": "Reverse the order."},
+        {"name": "show_overlays", "default": "True",
+         "description": "Master overlay switch for the output image."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROIs when they are smaller than the image."},
+        {"name": "show_contours", "default": "True",
+         "description": "Draw the contour of each detected height blob."},
+        {"name": "show_centroids", "default": "True",
+         "description": "Draw the 2D contour centroid and 3D tip/centroid marker for each blob."},
+        {"name": "show_labels", "default": "True",
+         "description": "Draw blob index, height and area labels."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Publish this tool's overlays onto the input image for downstream tools."},
     ],
     "notes": (
         "Connect Plane Fitter to 'reference plane' or leave it unconnected to use "
@@ -1473,15 +1677,14 @@ TOOL_HELP["Block"] = {
     ),
     "inputs": [],
     "outputs": [],
-    "params": [
-        {"name": "port_metadata", "default": "{}",
-         "description": "Dict with 'inputs' and 'outputs' entries defining the block's external interface and the kind of each port: Image, Plane, Results or Any."},
-    ],
+    "params": [],
     "notes": (
-        "Double-click a Block to edit its internal workflow. The block's inputs and outputs "
-        "map to the external ports shown in the workflow tree. Blocks can be nested (a block "
-        "inside another block) for hierarchical pipeline organization. Port kinds filter the "
-        "connection menu: an Image input only accepts Image outputs from earlier tools."
+        "Double-click a Block to edit its internal workflow. A Block has no fixed parameters: "
+        "its inputs and outputs are dynamic ports configured with the shared port table. Each "
+        "port has kind Image, Plane, Results or Any. The block's inputs and outputs map to the "
+        "external ports shown in the workflow tree. Blocks can be nested (a block inside another "
+        "block) for hierarchical pipeline organization. Port kinds filter the connection menu: "
+        "an Image input only accepts Image outputs from earlier tools."
     ),
     "see_also": ["Python Script"],
 }
@@ -1508,14 +1711,24 @@ TOOL_HELP["Image Calculator"] = {
     ],
     "params": [
         {"name": "ops", "default": "[]",
-         "description": "Ordered list of operation dicts. Each has 'enabled', 'type', and type-specific params."},
+         "description": "Ordered list of operation dicts. Each has 'enabled', 'type', and type-specific params; see Operations below."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]",
+         "description": "Global region of interest [x, y, width, height, angle] in fixture coordinates. Zero = full image."},
+        {"name": "output_mode", "default": '"Full Image"',
+         "description": "'Full Image' composites the edited ROI back onto the input; 'ROI Only' outputs the cropped patch."},
+        {"name": "show_overlays", "default": "True",
+         "description": "Draw the ROI outline on the output image when the ROI is not the whole image."},
     ],
     "result": None,
     "notes": (
         "Operations execute from top to bottom. Unchecked steps are skipped. "
         "Image B is reused as supplied in every step — it is not overwritten by intermediate results. "
         "For single-image operations (Bitwise NOT, Add/Multiply Constant), only Image A is used. "
-        "Integer overflow is handled by clipping to [0, 255]. Division uses a small epsilon to avoid division by zero."
+        "When image A and B differ in size, B is resized to A; a 4-channel input is handled as BGR "
+        "or grayscale as needed. `add`, `subtract` and `abs_diff` use OpenCV saturated arithmetic; "
+        "`multiply` is the exact truncating uint16 product // 255; `divide` and `weighted_add` use "
+        "float64 arithmetic and the same clipping/truncation as the historical implementation. "
+        "Division adds an epsilon of 1e-6 to the denominator; pixel values are clipped to [0, 255]."
     ),
     "see_also": ["Filters", "Python Script"],
     "calc_ops": {
@@ -1676,15 +1889,25 @@ TOOL_HELP["Classifier"] = {
         {"name": "threshold", "default": 0.65, "description": "Minimum score for PASS."},
         {"name": "expected_class", "default": "", "description": "Expected class label. Empty = any class accepted."},
         {"name": "k_nn", "default": 3, "description": "Number of nearest neighbors for majority vote."},
-        {"name": "roi", "default": "—", "description": "Region of interest [x, y, w, h, angle]."},
-        {"name": "output_mode", "default": "Full Image", "description": "Full image with overlays or cropped ROI."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]", "description": "Region of interest [x, y, w, h, angle] in fixture coordinates."},
+        {"name": "output_mode", "default": 'Full Image', "description": "'Full Image' preserves the frame; 'ROI Only' publishes the cropped ROI."},
+        {"name": "show_labels", "default": True, "description": "Draw the predicted class and score label on the output image."},
+        {"name": "show_roi_overlay", "default": True, "description": "Draw the ROI outline on the output image."},
+        {"name": "copy_overlays_to_input", "default": True, "description": "Publish this tool's overlays to the input image."},
+        {"name": "max_samples_per_class", "default": 50, "description": "Maximum captured training images stored per class."},
+        {"name": "save_train_images", "default": True, "description": "Store captured training images in the serialized job (off = keep only the trained model)."},
     ],
     "notes": (
         "Recording mode captures ROI images assigned to the currently selected class tab. "
         "Each class needs at least 5 images. Train requires at least 2 classes. "
         "The EfficientNet-B0 backbone is frozen; only the 128D projection head is trained "
-        "via triplet loss with hard mining. Inference runs at ~10ms per image on CPU."
+        "via triplet loss with hard mining. Inference runs at ~10ms per image on CPU. "
+        "Per-class rejection thresholds are calibrated during training and stored in the "
+        "trained model state; threshold is the global minimum score for PASS and expected_class "
+        "empty accepts any predicted class. Training data/model blobs are persisted inside the "
+        "tool parameters so the job reloads without external files."
     ),
+    "see_also": ["Anomaly Detector", "OCR", "Template Match"],
 }
 
 TOOL_HELP["Anomaly Detector"] = {
@@ -1720,8 +1943,12 @@ TOOL_HELP["Anomaly Detector"] = {
         {"name": "show_labels", "default": True, "description": "Show PASS/FAIL and score overlay."},
         {"name": "show_heatmap", "default": True, "description": "Blend the anomaly heatmap into the output image."},
         {"name": "alignment_enabled", "default": True, "description": "Enable template-matching alignment (compensates ±20px fixture drift)."},
-        {"name": "roi", "default": "—", "description": "Region of interest [x, y, w, h, angle]."},
-        {"name": "output_mode", "default": "Full Image", "description": "Full image with overlays or cropped ROI."},
+        {"name": "backbone_type", "default": 'balanced', "description": "PatchCore feature backbone: 'fast', 'balanced' or 'quality' (see Backbone Types below)."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]", "description": "Region of interest [x, y, w, h, angle] in fixture coordinates."},
+        {"name": "output_mode", "default": 'Full Image', "description": "'Full Image' preserves the frame; 'ROI Only' publishes the cropped ROI."},
+        {"name": "show_roi_overlay", "default": True, "description": "Draw the ROI outline on the output image."},
+        {"name": "save_train_images", "default": True, "description": "Keep captured training images in the job state (off = only trained detector state is kept)."},
+        {"name": "copy_overlays_to_input", "default": True, "description": "Publish this tool's overlays to the input image."},
     ],
     "backbone_types": {
         "fast": {
@@ -1773,6 +2000,7 @@ TOOL_HELP["Anomaly Detector"] = {
         "Training runs in a background thread (QThread) to keep the UI responsive. "
         "Typical fit time: ~4s for 20 images on Core i5 with balanced backbone."
     ),
+    "see_also": ["Classifier", "Template Match", "Image Transform"],
 }
 
 
@@ -1798,12 +2026,19 @@ TOOL_HELP["OCR"] = {
         {"name": "verify_ignore_case", "default": "False", "description": "Compare case-insensitively in Verify mode."},
         {"name": "verify_ignore_whitespace", "default": "False", "description": "Ignore all whitespace when comparing in Verify mode."},
         {"name": "verify_ignore_accents", "default": "False", "description": "Ignore Unicode accents when comparing in Verify mode."},
-        {"name": "roi", "default": "-", "description": "Search region [x, y, w, h, angle]."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]", "description": "Search region [x, y, w, h, angle] in fixture coordinates."},
+        {"name": "split_lines", "default": "False", "description": "Split the ROI into text lines before recognition."},
+        {"name": "show_overlays", "default": "True", "description": "Master overlay visibility switch for the output image."},
+        {"name": "show_search_roi", "default": "True", "description": "Draw the search ROI outline when it is smaller than the image."},
+        {"name": "show_regions", "default": "True", "description": "Draw recognized text region/character boxes."},
+        {"name": "show_labels", "default": "True", "description": "Draw recognized text labels and confidence."},
+        {"name": "show_found_origin", "default": "True", "description": "Draw the text region origin/reference point."},
+        {"name": "copy_overlays_to_input", "default": "True", "description": "Publish this tool's overlays to the input image for downstream tools."},
     ],
     "ocr_modes": {
         "read": {"name": "Read", "how_it_works": "Runs the ROI through PP-OCRv5 SVTR recognition. Returns recognized text.",
                  "params_detail": []},
-        "verify": {"name": "Verify", "how_it_works": "Reads text then compares using Levenshtein distance.",
+        "verify": {"name": "Verify", "how_it_works": "Reads text, applies the verify normalization options and checks exact equality against the expected text.",
                    "params_detail": [{"name": "Expected Text", "detail": "Text expected in the ROI."}]},
         "locate": {"name": "Locate", "how_it_works": "Same as Read with per-character bounding box estimation.",
                    "params_detail": []},
@@ -1812,9 +2047,14 @@ TOOL_HELP["OCR"] = {
         "Pure recognition engine (no detection). The ROI must be tightly cropped around the text. "
         "Uses PP-OCRv5 SVTR model via ONNX Runtime. The Chinese mixed model supports "
         "simplified Chinese, traditional Chinese, English, and Japanese. "
-        "Model loaded once at startup via preload_engine() — no runtime disk I/O. "
-        "No internet required after initial model download."
+        "model_type 'Server' (stored as 'server') is more accurate and slower; 'Mobile' "
+        "(stored as 'mobile') is faster. The model is loaded once at startup via preload_engine() — "
+        "no runtime disk I/O — and cached ONNX sessions are shared by the OCR/classifier/anomaly "
+        "backends. No internet is required after initial model download. In Verify mode the "
+        "expected and recognized text are normalized with verify_* options before exact comparison; "
+        "an empty expected_text is reported as an error."
     ),
+    "see_also": ["Classifier", "Template Match", "Image Transform"],
 }
 
 
@@ -2446,12 +2686,24 @@ TOOL_HELP["Shape Match"] = {
          "description": "Minimum number of matches required. 0 disables the check; below the minimum the tool is marked as failed."},
         {"name": "max_features", "default": "800",
          "description": "Maximum number of selected template edge features (20-5000)."},
+        {"name": "edge_proposals", "default": "True",
+         "description": "Add reduced edge-map correlation proposals before refinement. Proposal-only; final score remains geometric. Disable to use only the fused vote."},
         {"name": "edge_low", "default": "50",
          "description": "Canny low hysteresis threshold used when training and matching."},
         {"name": "edge_high", "default": "150",
          "description": "Canny high hysteresis threshold used when training and matching."},
         {"name": "min_gradient", "default": "0",
          "description": "Minimum Sobel gradient magnitude for a selected feature. 0 keeps every Canny edge."},
+        {"name": "edge_filter_mode", "default": '"auto"',
+         "description": "Training noise filter: 'auto' derives a minimum component area from the largest component/template area; 'manual' uses edge_filter_min_area."},
+        {"name": "edge_filter_min_area", "default": "0",
+         "description": "Manual minimum Canny component area in pixels for edge_filter_mode='manual'; 0 disables the filter."},
+        {"name": "range_vmin", "default": "None",
+         "description": "Training range minimum for 2D float range inputs; computed automatically when training and persisted for inference."},
+        {"name": "range_vmax", "default": "None",
+         "description": "Training range maximum for 2D float range inputs; computed automatically when training and persisted for inference."},
+        {"name": "range_zero_invalid", "default": "True",
+         "description": "Treat zero-valued pixels as invalid when normalizing non-FCD 2D float range inputs."},
         {"name": "origin_x", "default": "0",
          "description": "Reported origin X relative to the template center. "
                         "0 = template center."},
@@ -2482,13 +2734,23 @@ TOOL_HELP["Shape Match"] = {
     "notes": (
         "Capture a train image, draw the Training ROI (rotation supported), and "
         "press Train ShapeMatch. The Shape Preview shows the template edges, "
-        "selected feature points and their gradient orientation. Matching "
-        "requires the native <code>_falco_kernel</code> extension and uses only "
-        "edges: the fused vote proposes poses, then edge distance, gradient "
-        "alignment and ICP refine them, including occluded parts. Use Template "
-        "Match when grayscale appearance is the discriminator."
+        "selected feature points and their gradient orientation. Changing a "
+        "training parameter, ROI, mask or training image marks the model STALE "
+        "and blocks matching until retrained. The model is geometry-only (model "
+        "v4) and the native <code>_falco_kernel</code> extension is required; "
+        "hybrid/NCC/ECC scoring and legacy models are not supported. The fused "
+        "vote proposes poses, edge proposals compete as an independent source, "
+        "and edge distance, gradient alignment and ICP refine them including "
+        "occluded parts. Use edge_filter_mode='auto' (or a manual area) to "
+        "discard small Canny noise components before feature selection. For 2D "
+        "float range inputs, range_vmin/range_vmax are computed from all valid "
+        "training pixels (range_zero_invalid treats 0 as invalid) and persisted "
+        "for inference. When act_as_fixture is enabled, the output fixture is "
+        "composed from the best match using only the selected X/Y/Angle "
+        "components and normalized to [-180, 180]. Use Template Match when "
+        "grayscale appearance is the discriminator."
     ),
-    "see_also": ["Template Match", "Measurement"],
+    "see_also": ["Template Match", "Measurement", "Filters"],
 }
 
 TOOL_HELP["Plane Fitter"] = {
@@ -2552,7 +2814,7 @@ TOOL_HELP["Plane Fitter"] = {
         "native fit skips the full-image depth scan, which is much faster on large frames. "
         "Calibration is a guard: a consumer with a different calibration gets a warning."
     ),
-    "see_also": ["Height Blobs 3D", "3D & Depth", "Depth/Range Loader"],
+    "see_also": ["Height Blobs 3D", "3D & Depth", "Depth/Range Loader", "Image File Writer"],
 }
 
 TOOL_HELP["Fixture Overlay"] = {

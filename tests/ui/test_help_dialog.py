@@ -89,3 +89,35 @@ def test_internal_link_selects_the_page(qtbot):
 
     assert dialog._current_key == "Command Line"
     assert "falcocv run" in dialog.browser.toPlainText()
+
+
+@pytest.mark.parametrize(
+    ("needle", "expected"),
+    [
+        ("gaussian_sigma", "Edge Detection"),
+        ("filename_template", "Image File Writer"),
+        ("timestamp", "Image File Writer"),
+        ("fixture_use_x", "Barcode Decoder"),
+    ],
+)
+def test_search_indexes_parameters_and_tables(qtbot, needle, expected):
+    dialog = _dialog(qtbot)
+
+    dialog.search.setText(needle)
+
+    assert expected in _labels(dialog)
+
+
+def test_transform_and_file_writer_tables_render(qtbot):
+    dialog = _dialog(qtbot, "Image Transform")
+    text = dialog.browser.toPlainText()
+    assert "Transform Modes" in text
+    assert "Point References" in text
+    assert "Affine" in text
+    assert "Perspective" in text
+
+    dialog._on_anchor(QUrl("page:Image File Writer"))
+    text = dialog.browser.toPlainText()
+    assert "Output Formats" in text
+    assert "FCD" in text
+    assert "PLY" in text

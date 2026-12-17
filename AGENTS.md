@@ -459,6 +459,15 @@ cpp/bin/       → local kernel build output (gitignored)
   The output keeps the original range data, calibration and `_3d_data` by
   reference, and sets the 2D fixture when `act_as_fixture` is enabled. No
   reference plane is required for this matching.
+- **Help pages** -> `ui/tool_help.py` documents every user-facing tool
+  parameter and the tool's registered category; internal state blobs
+  (`*_b64`, `is_trained`, caches, auto-calibrated dicts) are allowlisted in
+  `tests/test_app_help.py`, not documented as user parameters.  Use the generic
+  `tables` entry support for token/format/mode references.  Help search indexes
+  all entry values (params, ports, results, tables, notes).  Update the page
+  when changing parameters or controls; `tests/test_app_help.py` and
+  `tests/ui/test_help_dialog.py` guard coverage, stale parameter names, table
+  rendering and search.
 - **New tool checklist** -> `tests/integration/test_tool_contract.py` derives
   the registration sites from the registry and fails when a tool misses one:
   `@register_tool` (prefix, default name, group), the
@@ -849,7 +858,7 @@ no cross-compilation.
   branch and its harness were removed after the root cause was isolated;
   `tests/ui/test_memory_lifecycle.py` guards the deferred dialog destruction
   and `scripts/memory_stress.py` covers the memory plateau.
-- Latest verification: `1269 passed, 11 skipped, 3 xfailed`; the 16 failures
+- Latest verification: `1275 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /

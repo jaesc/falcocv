@@ -464,29 +464,22 @@ class ToolHelpDialog(QDialog):
 
     @staticmethod
     def _matches(entry: dict, needle: str) -> bool:
-        chunks = [entry.get("name", ""), entry.get("purpose", "")]
-        for section in entry.get("sections", []):
-            chunks.append(section.get("title", ""))
-            chunks.append(re.sub(r"<[^>]+>", " ", section.get("html", "")))
-        for extra in ("notes",):
-            if entry.get(extra):
-                chunks.append(re.sub(r"<[^>]+>", " ", entry[extra]))
-        for table in entry.get("tables", []):
-            if not isinstance(table, dict):
+        chunks = []
+
+        def _collect(value):
+            if isinstance(value, str):
+                chunks.append(re.sub(r"<[^>]+>", " ", value))
+            elif isinstance(value, dict):
+                for item in value.values():
+                    _collect(item)
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    _collect(item)
+
+        for key, value in entry.items():
+            if key == "kind":
                 continue
-            chunks.append(str(table.get("title", "")))
-            chunks.extend(str(h) for h in table.get("headers", []))
-            for row in table.get("rows", []):
-                for cell in row:
-                    if isinstance(cell, dict):
-                        value = cell.get(
-                            "code",
-                            cell.get("html", cell.get("text", cell.get("muted", ""))),
-                        )
-                    else:
-                        value = cell
-                    chunks.append(re.sub(r"<[^>]+>", " ", str(value)))
-        chunks.extend(entry.get("see_also", []))
+            _collect(value)
         return needle in " ".join(chunks).lower()
 
     def _populate(self):
