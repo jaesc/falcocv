@@ -32,6 +32,8 @@ TOOL_ORDER = {
     "Processing": [
         "Filters",
         "Image Calculator",
+        "Color Range",
+        "Image Transform",
         "Histogram",
         "Edge Detection",
         "Fixture Overlay",

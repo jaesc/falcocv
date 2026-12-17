@@ -101,6 +101,40 @@ cpp/bin/       → local kernel build output (gitignored)
   untouched on float inputs so the depth cloud stays clean.  The editor
   (`tools/filters/pixel_map_editor.py`) only mutates the curve; the runtime
   never depends on how it was built.
+- **Color Range** -> `tools/color_range/` (`ColorRange`, prefix `[CRNG]`,
+  Processing) segments 8-bit images in OpenCV HSV.  Grayscale is treated as
+  neutral colour (`H=0, S=0, V=intensity`); non-uint8 inputs are rejected.
+  `h_min > h_max` intentionally encodes hue wrap across 0/179 (reds), while
+  inverted `s_min > s_max` or `v_min > v_max` selects nothing.  Order is
+  optional Gaussian blur -> HSV `inRange` -> open -> close -> optional
+  invert.  The binary mask is always full-size and composited with
+  `core.roi_utils.composite_mask_to_full()`; ROI coordinates are
+  fixture-relative, result centroid/bbox are image-space, and `coverage` is
+  the matched fraction of the processed ROI (0..1).  Output pixels are
+  unchanged, overlays follow the normal claim/clean/copy flow, 3D is
+  propagated without regeneration, and the config color picker centers the
+  range at hue ±10 and S/V ±60 around the sampled pixel.  The translucent
+  mask overlay (`OverlayType.MASK`) stores a reference to the same mask buffer
+  (full mask for Full Image, ROI mask for ROI Only) and is rendered only as
+  an alpha-tinted viewer primitive; it is not a selectable ROI.  Keep the web
+  encoder JSON-safe by sending the mask as a tinted PNG payload, and keep
+  viewer pixmaps at display resolution.
+- **Image Transform** -> `tools/image_transform/` (`ImageTransform`, prefix
+  `[XFRM]`, Processing).  Public rotation angles follow the framework
+  convention (positive = clockwise on screen).  Modes are Rotate, Scale,
+  Translate, Affine (3 point pairs) and Perspective (4 point pairs); both
+  sides of a pair accept symmetric Static or Dynamic references.  Static
+  `Fixture` points are mapped once through the input fixture to image pixels;
+  static `Image` points and Dynamic overlay points (POINT/AXES/CIRCLE/ROI/LINE
+  centers) are already image-space and must never be fixture-corrected twice.
+  Degenerate/collinear pairs and homographies crossing the image horizon must
+  error explicitly.  Rotate/Scale Auto and Custom output recenter the
+  transformed content; Translate/Affine/Perspective reject Auto output and
+  use explicit pixel coordinates.  The input fixture pose and all 2D overlays
+  are transformed with the same forward matrix (MASK is alpha-warped; ROI and
+  CIRCLE become POLYGON under non-similarity transforms); transformed overlays
+  are never copied back to the input.  Identity transforms publish the input
+  by reference, and depth inputs regenerate their 3D cloud when present.
 - **Exact image math** -> ImageCalculator `add`/`subtract`/`abs_diff`/
   `add_constant` use OpenCV saturated ops (bit-exact).  `multiply` uses an
   exact `uint16` product and integer `// 255` (same truncation as the old
@@ -793,7 +827,7 @@ no cross-compilation.
   branch and its harness were removed after the root cause was isolated;
   `tests/ui/test_memory_lifecycle.py` guards the deferred dialog destruction
   and `scripts/memory_stress.py` covers the memory plateau.
-- Latest verification: `1169 passed, 11 skipped, 3 xfailed`; the 16 failures
+- Latest verification: `1238 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /

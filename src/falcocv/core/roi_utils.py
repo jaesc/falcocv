@@ -106,6 +106,60 @@ def extract_roi(vision_img, roi_params):
     }
 
 
+def composite_mask_to_full(binary, roi):
+    """Place a single-channel ROI mask back into the full image.
+
+    Axis-aligned crops are copied directly using the real crop shape (the
+    clamped ROI may be smaller than requested).  Rotated crops are warped back
+    with the ROI transform; pasting them into an axis-aligned slice would be
+    wrong and shape-dependent.
+    """
+    h_img = int(roi["h_img"])
+    w_img = int(roi["w_img"])
+    mask_full = np.zeros((h_img, w_img), dtype=np.uint8)
+    if binary is None or binary.size == 0:
+        return mask_full
+
+    M_inv = roi.get("M_inv")
+    if M_inv is None:
+        ax = max(0, min(int(roi["ax"]), w_img))
+        ay = max(0, min(int(roi["ay"]), h_img))
+        bh, bw = binary.shape[:2]
+        bw = min(bw, w_img - ax)
+        bh = min(bh, h_img - ay)
+        if bw > 0 and bh > 0:
+            mask_full[ay:ay + bh, ax:ax + bw] = binary[:bh, :bw]
+        return mask_full
+
+    # Rotated ROI: M_inv maps ROI coordinates to image coordinates.
+    rh, rw = binary.shape[:2]
+    corners = np.array(
+        [[0.0, 0.0], [rw, 0.0], [rw, rh], [0.0, rh]],
+        dtype=np.float64,
+    )
+    pts = corners @ M_inv[:, :2].T + M_inv[:, 2]
+    x0 = max(0, int(np.floor(pts[:, 0].min())))
+    y0 = max(0, int(np.floor(pts[:, 1].min())))
+    x1 = min(w_img, int(np.ceil(pts[:, 0].max())) + 1)
+    y1 = min(h_img, int(np.ceil(pts[:, 1].max())) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return mask_full
+
+    M = M_inv.copy()
+    M[0, 2] -= x0
+    M[1, 2] -= y0
+    warped = cv2.warpAffine(
+        binary,
+        M,
+        (x1 - x0, y1 - y0),
+        flags=cv2.INTER_NEAREST,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    mask_full[y0:y1, x0:x1] = warped
+    return mask_full
+
+
 def create_roi_only_output(roi, working, source_vimg, tool_name, dx, dy):
     """Create ROI Only VisionImage with tool's own overlays transformed.
 

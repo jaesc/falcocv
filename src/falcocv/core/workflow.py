@@ -18,6 +18,8 @@ _TOOL_MODULE_MAP: dict[str, str] = {
     "AnomalyDetector": "falcocv.tools.anomaly_detector",
     "Classifier": "falcocv.tools.classifier",
     "ImageCalculatorTool": "falcocv.tools.image_calculator",
+    "ColorRange": "falcocv.tools.color_range",
+    "ImageTransform": "falcocv.tools.image_transform",
     "OCR": "falcocv.tools.ocr",
     "FixtureOverlay": "falcocv.tools.fixture_overlay",
     "PlaneFitter": "falcocv.tools.plane_fitter",

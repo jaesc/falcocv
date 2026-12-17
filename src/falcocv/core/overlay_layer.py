@@ -13,6 +13,7 @@ class OverlayType(Enum):
     AXES = "axes"
     POINT = "point"
     POLYGON = "polygon"
+    MASK = "mask"
     WORLD_POLYGON = "world_polygon"
     WORLD_CONTOUR = "world_contour"
     WORLD_LINE = "world_line"
@@ -346,6 +347,24 @@ class OverlayLayer:
             element_type=OverlayType.POLYGON,
             data={"points": pts_list, "color": color, "thickness": thickness,
                   "fill": fill, "fill_alpha": fill_alpha},
+            visible=visible, priority=priority,
+            source_tool=self.source_tool, ref_id=ref_id,
+        ))
+
+    def add_mask(self, mask: np.ndarray, origin: Tuple[float, float] = (0.0, 0.0),
+                 color: Tuple[int, int, int] = (255, 255, 0),
+                 fill_alpha: float = 0.35, visible: bool = True,
+                 priority: int = 0, ref_id: str = "") -> None:
+        """Add a single-channel display mask tinted with ``color``.
+
+        ``origin`` is the top-left corner of ``mask`` in image pixels.  The
+        mask array is stored by reference; it is rendered with alpha only and
+        never rasterized into the image buffer.
+        """
+        self.add_element(OverlayElement(
+            element_type=OverlayType.MASK,
+            data={"mask": mask, "origin": tuple(origin), "color": color,
+                  "fill_alpha": float(fill_alpha)},
             visible=visible, priority=priority,
             source_tool=self.source_tool, ref_id=ref_id,
         ))

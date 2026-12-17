@@ -25,6 +25,8 @@ TYPE_TO_HELP_KEY = {
     "HistogramTool": "Histogram",
     "Histogram": "Histogram",
     "ImageCalculatorTool": "Image Calculator",
+    "ColorRange": "Color Range",
+    "ImageTransform": "Image Transform",
     "TemplateMatch": "Template Match",
     "ShapeMatch": "Shape Match",
     "BarcodeDecoder": "Barcode Decoder",
@@ -840,6 +842,153 @@ TOOL_HELP["Measurement"] = {
             "limitations": "Only works with ROI primitives. Height = longer dimension of the ROI.",
         },
     },
+}
+
+TOOL_HELP["Color Range"] = {
+    "name": "Color Range",
+    "category": "Processing",
+    "purpose": (
+        "Segments an 8-bit image by an HSV color range and outputs a clean "
+        "binary mask plus summary statistics. Supports hue wrap-around for "
+        "reds, fixture-aware ROI processing, optional blur and morphology, "
+        "mask inversion, and an interactive color picker in the configuration "
+        "viewer."
+    ),
+    "inputs": [
+        {"name": "input image", "type": "VisionImage / ndarray",
+         "description": "8-bit image to segment. Grayscale is treated as a neutral color (H=0, S=0, V=intensity)."},
+    ],
+    "outputs": [
+        {"name": "output image", "type": "VisionImage",
+         "description": "Original image (pixels unchanged) with an optional translucent mask overlay plus search ROI, bounding box, centroid and label overlays."},
+        {"name": "binary mask", "type": "VisionImage",
+         "description": "Full-size uint8 mask; 255 marks pixels matching the range inside the ROI, 0 elsewhere."},
+        {"name": "results", "type": "ToolResults[ColorRangeResult]",
+         "description": "One result with pixel count, coverage and the image-space bounding box and centroid of the mask."},
+    ],
+    "params": [
+        {"name": "h_min / h_max", "default": "0 / 179",
+         "description": "OpenCV hue bounds (0-179). When h_min > h_max, the range wraps across 0/179 (red)."},
+        {"name": "s_min / s_max", "default": "0 / 255",
+         "description": "Saturation bounds (0-255). An inverted range selects no pixels."},
+        {"name": "v_min / v_max", "default": "0 / 255",
+         "description": "Value bounds (0-255). An inverted range selects no pixels."},
+        {"name": "roi", "default": "[0, 0, 0, 0, 0]",
+         "description": "Search region [x, y, width, height, angle] in fixture coordinates. Zero size = full image."},
+        {"name": "blur_kernel", "default": "0",
+         "description": "Optional Gaussian blur kernel size before the HSV conversion (odd, 0 disables)."},
+        {"name": "open_kernel", "default": "0",
+         "description": "Optional morphological opening kernel applied to the mask (odd, 0 disables)."},
+        {"name": "close_kernel", "default": "0",
+         "description": "Optional morphological closing kernel applied after opening (odd, 0 disables)."},
+        {"name": "morph_shape", "default": '"Ellipse"',
+         "description": "Morphology kernel shape: 'Ellipse', 'Rectangle' or 'Cross'."},
+        {"name": "invert", "default": "False",
+         "description": "Invert the mask after morphology."},
+        {"name": "output_mode", "default": '"Full Image"',
+         "description": "'Full Image' outputs the annotated full image; 'ROI Only' outputs the annotated ROI crop."},
+        {"name": "show_search_roi", "default": "True",
+         "description": "Draw the search ROI outline when it is smaller than the image."},
+        {"name": "show_mask_overlay", "default": "True",
+         "description": "Draw the matched mask as a translucent colored overlay on the output image (display-only; output pixels stay unchanged)."},
+        {"name": "mask_overlay_alpha", "default": "0.35",
+         "description": "Opacity of the mask overlay (0.0-1.0; the UI edits it as 0-100%)."},
+        {"name": "mask_overlay_color", "default": "[255, 255, 0]",
+         "description": "BGR tint color of the mask overlay (default cyan)."},
+        {"name": "show_bbox", "default": "True",
+         "description": "Draw the axis-aligned bounding box of matched pixels."},
+        {"name": "show_centroid", "default": "True",
+         "description": "Mark the centroid of matched pixels."},
+        {"name": "show_labels", "default": "True",
+         "description": "Show the pixel count and coverage label."},
+        {"name": "copy_overlays_to_input", "default": "True",
+         "description": "Copy this tool's overlays onto the input image for downstream tools."},
+    ],
+    "result": {
+        "class": "ColorRangeResult",
+        "fields": [
+            {"name": "pixels", "type": "int", "description": "Number of matching pixels inside the processed ROI."},
+            {"name": "coverage", "type": "float", "description": "Matched fraction of the processed ROI (0.0-1.0)."},
+            {"name": "centroid_x, centroid_y", "type": "float", "description": "Mask centroid in image pixels."},
+            {"name": "bbox_x, bbox_y", "type": "float", "description": "Top-left corner of the mask bounding box in image pixels."},
+            {"name": "bbox_width, bbox_height", "type": "float", "description": "Size of the mask bounding box in image pixels."},
+        ],
+    },
+    "notes": (
+        "Processing order: optional Gaussian blur -> BGR/gray to HSV -> HSV "
+        "threshold -> morphological opening -> closing -> optional inversion. "
+        "Hue is 0-179 in OpenCV units; setting H Min above H Max wraps across "
+        "0/179 so reds on both sides are selected. The picker samples one "
+        "pixel and centers the bounds at hue +/-10 and saturation/value +/-60. "
+        "For grayscale inputs the neutral conversion yields H=0 and S=0 with "
+        "V equal to the gray value. Non-uint8 images are rejected. ROI "
+        "coordinates are fixture-relative; result coordinates and the binary "
+        "mask are in full image-pixel space. Coverage is computed over the "
+        "processed ROI, not the whole frame. The translucent mask overlay is a "
+        "display primitive that shares the binary mask buffer; it never "
+        "modifies or rasterizes into the output pixels. Mask overlay controls "
+        "are available in the Mask Overlay section (show/hide, opacity and "
+        "tint color)."
+    ),
+    "see_also": ["Blob Detector", "Filters", "Histogram", "Measurement"],
+}
+
+TOOL_HELP["Image Transform"] = {
+    "name": "Image Transform",
+    "category": "Processing",
+    "purpose": (
+        "Warps an image geometrically using rotation, scaling, translation "
+        "or affine/perspective point correspondences. Supports color, "
+        "grayscale, BGRA and depth/range images while transforming fixtures, "
+        "2D overlays and optional 3D clouds with the same matrix."
+    ),
+    "inputs": [
+        {"name": "input image", "type": "VisionImage / ndarray",
+         "description": "Image to transform (8-bit color/grayscale or float32 depth/range)."},
+    ],
+    "outputs": [
+        {"name": "output image", "type": "VisionImage",
+         "description": "Transformed image with transformed fixture, overlays (including translucent MASK overlays) and regenerated 3D cloud when present."},
+    ],
+    "params": [
+        {"name": "mode", "default": '"Rotate"',
+         "description": "Transform mode: 'Rotate', 'Scale', 'Translate', 'Affine' or 'Perspective'."},
+        {"name": "angle / center_mode / center_x / center_y", "default": "0.0 / Image Center / 0.0 / 0.0",
+         "description": "Rotate: angle in degrees (positive clockwise on screen) and center in input image pixels."},
+        {"name": "scale_x / scale_y / anchor_mode / anchor_x / anchor_y", "default": "1.0 / 1.0 / Image Center / 0.0 / 0.0",
+         "description": "Scale: per-axis factors (negative mirrors) and anchor point; zero factors are rejected."},
+        {"name": "dx / dy", "default": "0.0 / 0.0",
+         "description": "Translate: offset in output pixels."},
+        {"name": "affine_pairs / perspective_pairs", "default": "3 / 4 pairs",
+         "description": "Source -> destination point pairs. Each point is Static (X/Y + Fixture or Image space) or Dynamic (reference to a point-like overlay in the input image)."},
+        {"name": "output_size", "default": '"Same as Input"',
+         "description": "'Same as Input', 'Auto Bounding Box' (Rotate/Scale) or 'Custom' width/height."},
+        {"name": "output_width / output_height", "default": "640 / 480",
+         "description": "Canvas size used when output_size is 'Custom'."},
+        {"name": "interpolation", "default": '"Linear"',
+         "description": "Resampling: 'Nearest', 'Linear', 'Cubic' or 'Lanczos'."},
+        {"name": "border_mode / border_value", "default": '"Constant" / 0.0',
+         "description": "Border handling: 'Constant' (with fill value), 'Replicate' or 'Reflect'."},
+    ],
+    "result": None,
+    "notes": (
+        "Static points in 'Fixture' space are converted to input image pixels "
+        "with the current input fixture; static 'Image' points and Dynamic "
+        "overlay points are already image pixels and are never fixture-"
+        "corrected twice. Dynamic sources support POINT, AXES, CIRCLE, ROI and "
+        "LINE centers from input overlays and can be used on either side of a "
+        "pair. Degenerate/collinear correspondences and invisible perspective "
+        "horizons fail with an explicit error. Rotate and Scale with Auto or "
+        "Custom output recenter the transformed content; Translate, Affine "
+        "and Perspective use explicit output pixel coordinates. The input "
+        "fixture pose and all 2D overlays are transformed with the same matrix "
+        "(ROI/circle become polygons under non-similarity transforms), the "
+        "output overlays are not copied back to the input, and an identity "
+        "transform publishes the input image without copying pixels. For "
+        "depth images the 3D cloud is regenerated when the input already had "
+        "one."
+    ),
+    "see_also": ["Filters", "Color Range", "Fixture Overlay", "Plane Fitter"],
 }
 
 TOOL_HELP["Edge Detection"] = {

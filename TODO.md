@@ -14,11 +14,11 @@ concrete, actionable tasks only.
 ## New tools
 
 - [ ] Primitive drawing (lines, circles, rectangles, text over overlay)
-- [ ] Color Threshold / Range Extraction (HSV range based)
+- [x] Color Range / Color Threshold (HSV range based) — implemented in `tools/color_range/`
 - [ ] Image File Writer (save results to disk)
 - [ ] Calibration Tools (camera, lens correction)
 - [x] OCR (PP-OCRv5 ONNX) — implemented in `tools/ocr/`, `core/ocr/`
-- [ ] Image Transform (rotate, scale, affine, perspective warp)
+- [x] Image Transform (rotate, scale, translate, affine/perspective point pairs) — implemented in `tools/image_transform/`
 - [ ] Pixel Inspector / Line Profile
 
 ## Metrology (M1 / M2)

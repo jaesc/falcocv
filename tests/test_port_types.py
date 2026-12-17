@@ -153,6 +153,8 @@ GOLDEN_IMAGE_PORTS = {
     "BlobDetector": ({"input image"}, {"output image", "binary mask"}),
     "CircleFit": ({"input image"}, {"output image"}),
     "Classifier": ({"input image"}, {"output image"}),
+    "ColorRange": ({"input image"}, {"output image", "binary mask"}),
+    "ImageTransform": ({"input image"}, {"output image"}),
     "DepthRangeLoader": (set(), {"output image"}),
     "EdgeDetection": ({"input image"}, {"output image"}),
     "FiltersTool": ({"input image"}, {"output image"}),

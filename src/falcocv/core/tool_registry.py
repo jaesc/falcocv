@@ -70,6 +70,8 @@ TOOL_PREFIXES: dict[str, str] = {
     "MeasurementTool":     "[MEAS]",
     "EdgeDetection":       "[EDGE]",
     "ImageCalculatorTool": "[CALC]",
+    "ColorRange":          "[CRNG]",
+    "ImageTransform":      "[XFRM]",
     "Classifier":          "[CLAS]",
     "OCR":        "[IOCR]",
     "FixtureOverlay": "[FIXT]",

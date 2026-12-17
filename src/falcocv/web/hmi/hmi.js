@@ -3,6 +3,7 @@ const PROJECT_ID = new URLSearchParams(location.search).get('id') || 'default';
 let ws = null;
 let hmiData = null;
 let imageCache = {};
+const maskImageCache = new Map();
 let wsReconnectTimer = null;
 let logEntries = [];
 let logSince = 0;
@@ -420,6 +421,32 @@ function updateTagWidget(w, item) {
   }
 }
 
+function loadMaskImage(key, b64) {
+  if (maskImageCache.has(key)) return Promise.resolve(maskImageCache.get(key));
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      if (maskImageCache.size >= 32) maskImageCache.clear();
+      maskImageCache.set(key, img);
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = `data:image/png;base64,${b64}`;
+  });
+}
+
+async function prepareMaskOverlays(overlays) {
+  if (!overlays || !overlays.length) return;
+  await Promise.all(overlays.map(async (elem) => {
+    if (!elem || elem.element_type !== 'mask') return;
+    const d = elem.data;
+    if (!d || !d.mask_b64) return;
+    const key = d.mask_key || d.mask_b64;
+    const img = await loadMaskImage(key, d.mask_b64);
+    if (img) d._maskImage = img;
+  }));
+}
+
 async function fetchOutput(slotName, outputName, signal, field, widgetId) {
   try {
     let url = `${BASE}/api/hmi/slot/${encodeURIComponent(slotName)}/output/${encodeURIComponent(outputName)}?project_id=${PROJECT_ID}&quality=85`;
@@ -430,9 +457,11 @@ async function fetchOutput(slotName, outputName, signal, field, widgetId) {
     const data = await res.json();
     if (data.data_b64) {
       const key = `${slotName}-${outputName}`;
+      const overlays = data.overlays || [];
+      await prepareMaskOverlays(overlays);
       imageCache[key] = {
         b64: `data:image/jpeg;base64,${data.data_b64}`,
-        overlays: data.overlays || [],
+        overlays,
         width: data.width,
         height: data.height
       };
@@ -474,6 +503,24 @@ function renderOverlays(ctx, overlays, scale, ox, oy) {
     ctx.strokeStyle = colorCss;
 
     switch (elem.element_type) {
+      case 'mask': {
+        const maskImg = d._maskImage;
+        if (!maskImg) break;
+        const origin = d.origin || [0, 0];
+        const mw = d.mask_width || maskImg.width;
+        const mh = d.mask_height || maskImg.height;
+        ctx.save();
+        ctx.globalAlpha = d.fill_alpha !== undefined ? d.fill_alpha : 0.35;
+        ctx.drawImage(
+          maskImg,
+          origin[0] * scale + ox,
+          origin[1] * scale + oy,
+          mw * scale,
+          mh * scale
+        );
+        ctx.restore();
+        break;
+      }
       case 'roi': {
         const roi = d.roi;
         const x = roi[0], y = roi[1], w = roi[2], h = roi[3];

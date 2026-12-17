@@ -259,6 +259,7 @@ class ImageViewer(QGraphicsView):
         self._current_vision_img_id = None
         self._show_overlays = False
         self._overlay_primitives = []
+        self._mask_pixmap_cache = {}
         self._pixmap_ready = False
         self._pixmap_source = None
         self._pixmap_display_key = None
@@ -406,6 +407,7 @@ class ImageViewer(QGraphicsView):
             self._pixmap_ready = False
             img = img_obj
         
+        self._mask_pixmap_cache.clear()
         self._current_raw_image = img
         if img is None:
             self.pixmap_item.setPixmap(QPixmap())
@@ -557,6 +559,7 @@ class ImageViewer(QGraphicsView):
         self._pixmap_display_key = None
         self._pixmap_is_vision = False
         self._overlay_primitives = []
+        self._mask_pixmap_cache.clear()
         self.pixmap_item.setPixmap(QPixmap())
         self.roi_rect_item.hide()
         self.viewport().update()
@@ -653,6 +656,12 @@ class ImageViewer(QGraphicsView):
                     painter.setBrush(QBrush())
                     painter.drawRect(rect_f)
                 painter.restore()
+            elif cmd == "mask_image":
+                _, pos, pixmap, alpha = prim
+                painter.save()
+                painter.setOpacity(alpha)
+                painter.drawPixmap(pos, pixmap)
+                painter.restore()
             elif cmd == "axes":
                 _, c, ex, ey, p_x, p_y = prim
                 painter.setPen(p_x)
@@ -687,6 +696,66 @@ class ImageViewer(QGraphicsView):
         painter.drawEllipse(center, radius, radius)
         painter.setBrush(QBrush())
 
+    def _mask_overlay_pixmap(self, mask, color, sx, sy):
+        """Build (and cache) a display-resolution tinted pixmap for a mask."""
+        if not isinstance(mask, np.ndarray) or mask.size == 0:
+            return None
+        if mask.ndim == 3:
+            mask = mask[:, :, 0]
+        if mask.ndim != 2:
+            return None
+        if mask.dtype == np.bool_:
+            mask = mask.astype(np.uint8) * 255
+        elif mask.dtype != np.uint8:
+            if mask.dtype.kind == "f" and float(mask.max()) <= 1.0:
+                mask = np.clip(mask * 255.0, 0, 255).astype(np.uint8)
+            else:
+                mask = np.clip(mask, 0, 255).astype(np.uint8)
+        color = tuple(max(0, min(int(c), 255)) for c in tuple(color)[:3])
+        if len(color) < 3:
+            color = (255, 255, 0)
+        sx = max(float(sx), 1e-9)
+        sy = max(float(sy), 1e-9)
+        key = (
+            id(mask),
+            mask.shape,
+            color,
+            round(sx, 6),
+            round(sy, 6),
+        )
+        cached = self._mask_pixmap_cache.get(key)
+        if cached is not None and cached[0] is mask:
+            return cached[1]
+
+        out_w = max(1, int(round(mask.shape[1] / sx)))
+        out_h = max(1, int(round(mask.shape[0] / sy)))
+        if (out_w, out_h) != (mask.shape[1], mask.shape[0]):
+            interp = (
+                cv2.INTER_AREA if sx > 1.5 or sy > 1.5 else cv2.INTER_LINEAR
+            )
+            display_mask = cv2.resize(mask, (out_w, out_h), interpolation=interp)
+        else:
+            display_mask = mask
+
+        rgba = np.empty((out_h, out_w, 4), dtype=np.uint8)
+        rgba[..., 0] = color[2]
+        rgba[..., 1] = color[1]
+        rgba[..., 2] = color[0]
+        rgba[..., 3] = display_mask
+        rgba = np.ascontiguousarray(rgba)
+        qimg = QImage(
+            rgba.data,
+            out_w,
+            out_h,
+            4 * out_w,
+            QImage.Format.Format_RGBA8888,
+        )
+        pixmap = QPixmap.fromImage(qimg)
+        if len(self._mask_pixmap_cache) >= 8:
+            self._mask_pixmap_cache.clear()
+        self._mask_pixmap_cache[key] = (mask, pixmap)
+        return pixmap
+
     def _build_overlay_cache(self):
         primitives = []
         from falcocv.core.overlay_layer import OverlayType
@@ -712,7 +781,25 @@ class ImageViewer(QGraphicsView):
                 sx = self._display_scale_x
                 sy = self._display_scale_y
 
-                if elem.element_type == OverlayType.LINE:
+                if elem.element_type == OverlayType.MASK:
+                    alpha = max(
+                        0.0,
+                        min(float(elem.data.get("fill_alpha", 0.35)), 1.0),
+                    )
+                    if alpha <= 0:
+                        continue
+                    pixmap = self._mask_overlay_pixmap(
+                        elem.data.get("mask"),
+                        elem.data.get("color", (255, 255, 0)),
+                        sx,
+                        sy,
+                    )
+                    if pixmap is not None:
+                        origin = elem.data.get("origin", (0.0, 0.0))
+                        pos = QPointF(float(origin[0]) / sx, float(origin[1]) / sy)
+                        primitives.append(("mask_image", pos, pixmap, alpha))
+
+                elif elem.element_type == OverlayType.LINE:
                     s = QPointF(elem.data["start"][0] / sx, elem.data["start"][1] / sy)
                     e = QPointF(elem.data["end"][0] / sx, elem.data["end"][1] / sy)
                     primitives.append(("line", s, e, pen))

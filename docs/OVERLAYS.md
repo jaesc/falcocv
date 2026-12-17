@@ -18,7 +18,10 @@ See [`ARCHITECTURE.md`](../ARCHITECTURE.md) for the module layout and
 
 Overlays are vector primitives that accompany a `VisionImage`. They live in
 named layers; tools draw into the `"default"` layer. Supported types: `ROI`,
-`CONTOUR`, `CIRCLE`, `TEXT`, `LINE`, `AXES`, `POINT`, `POLYGON`.
+`CONTOUR`, `CIRCLE`, `TEXT`, `LINE`, `AXES`, `POINT`, `POLYGON`, `MASK`.
+`MASK` is a display-only, alpha-tinted single-channel mask overlay (used by
+Color Range); it stores the mask array by reference, is not a selectable
+geometric ROI and is never blended into the output pixel buffer.
 
 Every element carries a `source_tool` and an optional `ref_id`, which is what
 measurement and fixture tools use to select a specific primitive.

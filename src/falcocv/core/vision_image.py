@@ -161,7 +161,55 @@ class VisionImage:
             if layers is not None and layer_name not in layers:
                 continue
             for elem in layer.get_visible_elements():
-                if elem.element_type == OverlayType.CONTOUR:
+                if elem.element_type == OverlayType.MASK:
+                    mask = elem.data.get("mask")
+                    if not isinstance(mask, np.ndarray) or mask.size == 0:
+                        continue
+                    if mask.ndim == 3:
+                        mask = mask[:, :, 0]
+                    if mask.ndim != 2:
+                        continue
+                    origin = elem.data.get("origin", (0.0, 0.0))
+                    ox = int(origin[0])
+                    oy = int(origin[1])
+                    mh, mw = mask.shape[:2]
+                    h, w = result_img.shape[:2]
+                    x0 = max(0, ox)
+                    y0 = max(0, oy)
+                    x1 = min(w, ox + mw)
+                    y1 = min(h, oy + mh)
+                    if x1 <= x0 or y1 <= y0:
+                        continue
+                    color = np.asarray(
+                        tuple(elem.data.get("color", (255, 255, 0)))[:3],
+                        dtype=np.float32,
+                    )
+                    alpha = max(
+                        0.0, min(float(elem.data.get("fill_alpha", 0.35)), 1.0)
+                    )
+                    sub = mask[y0 - oy:y1 - oy, x0 - ox:x1 - ox].astype(np.float32)
+                    if sub.size:
+                        peak = float(sub.max())
+                        if peak > 1.0:
+                            sub /= 255.0
+                        sub = np.clip(sub * alpha, 0.0, 1.0)
+                        patch = result_img[y0:y1, x0:x1].astype(np.float32)
+                        if patch.ndim == 3:
+                            channels = min(patch.shape[2], 3)
+                            target = color[:channels]
+                            blended = (
+                                patch[:, :, :channels] * (1.0 - sub[..., None])
+                                + target * sub[..., None]
+                            )
+                            result_img[y0:y1, x0:x1, :channels] = np.clip(
+                                blended, 0, 255
+                            ).astype(np.uint8)
+                        else:
+                            blended = patch * (1.0 - sub) + color[0] * sub
+                            result_img[y0:y1, x0:x1] = np.clip(
+                                blended, 0, 255
+                            ).astype(np.uint8)
+                elif elem.element_type == OverlayType.CONTOUR:
                     contour = np.array(elem.data["contour"], dtype=np.int32)
                     color = tuple(elem.data.get("color", (0, 255, 0)))
                     thickness = elem.data.get("thickness", 2)
