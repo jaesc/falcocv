@@ -50,6 +50,18 @@ def test_tool_page_keeps_the_port_tables(qtbot):
     assert "Outputs" in text
 
 
+def test_file_writer_help_shows_filename_tokens_and_examples(qtbot):
+    dialog = _dialog(qtbot, "Image File Writer")
+    text = dialog.browser.toPlainText()
+
+    assert "Filename Tokens" in text
+    assert "{timestamp}" in text
+    assert "YYYYMMDD_HHMMSS_ffffff" in text
+    assert "20261217_143508_123456" in text
+    assert "Template Examples" in text
+    assert "Image_File_Writer_000001.png" in text
+
+
 def test_search_filters_the_page_list(qtbot):
     dialog = _dialog(qtbot)
 

@@ -72,6 +72,7 @@ TOOL_PREFIXES: dict[str, str] = {
     "ImageCalculatorTool": "[CALC]",
     "ColorRange":          "[CRNG]",
     "ImageTransform":      "[XFRM]",
+    "ImageFileWriter":     "[SAVE]",
     "Classifier":          "[CLAS]",
     "OCR":        "[IOCR]",
     "FixtureOverlay": "[FIXT]",

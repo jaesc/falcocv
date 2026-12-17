@@ -15,7 +15,7 @@ concrete, actionable tasks only.
 
 - [ ] Primitive drawing (lines, circles, rectangles, text over overlay)
 - [x] Color Range / Color Threshold (HSV range based) — implemented in `tools/color_range/`
-- [ ] Image File Writer (save results to disk)
+- [x] Image File Writer (images, FCD, PLY and results sidecars) — implemented in `tools/image_file_writer/`
 - [ ] Calibration Tools (camera, lens correction)
 - [x] OCR (PP-OCRv5 ONNX) — implemented in `tools/ocr/`, `core/ocr/`
 - [x] Image Transform (rotate, scale, translate, affine/perspective point pairs) — implemented in `tools/image_transform/`

@@ -274,6 +274,42 @@ def _render_html(entry: dict) -> str:
                     )
                 parts.append(_table(["Field", "Type", "Description"], rows))
 
+        # Custom tables (e.g. filename tokens)
+        for table in entry.get("tables", []):
+            if not isinstance(table, dict):
+                continue
+            title = table.get("title", "")
+            if title:
+                parts.append(_section(title))
+            code_columns = {
+                int(index) for index in table.get("code_columns", [])
+            }
+            muted_columns = {
+                int(index) for index in table.get("muted_columns", [])
+            }
+            rows = []
+            for row in table.get("rows", []):
+                cells = []
+                for index, cell in enumerate(row):
+                    if isinstance(cell, dict):
+                        if "html" in cell:
+                            rendered = str(cell["html"])
+                        elif "code" in cell:
+                            rendered = _code(str(cell["code"]))
+                        elif "muted" in cell:
+                            rendered = _muted(str(cell["muted"]))
+                        else:
+                            rendered = str(cell.get("text", ""))
+                    elif index in code_columns:
+                        rendered = _code(str(cell))
+                    elif index in muted_columns:
+                        rendered = _muted(str(cell))
+                    else:
+                        rendered = str(cell)
+                    cells.append(f"<td>{rendered}</td>")
+                rows.append("".join(cells))
+            parts.append(_table(list(table.get("headers", [])), rows))
+
         # Notes
         notes = entry.get("notes")
         if notes:
@@ -435,6 +471,21 @@ class ToolHelpDialog(QDialog):
         for extra in ("notes",):
             if entry.get(extra):
                 chunks.append(re.sub(r"<[^>]+>", " ", entry[extra]))
+        for table in entry.get("tables", []):
+            if not isinstance(table, dict):
+                continue
+            chunks.append(str(table.get("title", "")))
+            chunks.extend(str(h) for h in table.get("headers", []))
+            for row in table.get("rows", []):
+                for cell in row:
+                    if isinstance(cell, dict):
+                        value = cell.get(
+                            "code",
+                            cell.get("html", cell.get("text", cell.get("muted", ""))),
+                        )
+                    else:
+                        value = cell
+                    chunks.append(re.sub(r"<[^>]+>", " ", str(value)))
         chunks.extend(entry.get("see_also", []))
         return needle in " ".join(chunks).lower()
 

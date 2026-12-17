@@ -135,6 +135,28 @@ cpp/bin/       → local kernel build output (gitignored)
   CIRCLE become POLYGON under non-similarity transforms); transformed overlays
   are never copied back to the input.  Identity transforms publish the input
   by reference, and depth inputs regenerate their 3D cloud when present.
+- **Image File Writer** -> `tools/image_file_writer/` (`ImageFileWriter`,
+  prefix `[SAVE]`, Processing) is a passthrough image sink.  Standard formats
+  (PNG/JPEG/BMP/TIFF) save 8-bit visuals; depth 2D inputs use FCD v3 or raw
+  uint16 PNG/TIFF and reject JPEG/BMP.  FCD conversion rounds fractional
+  counts, maps NaN/Inf/<=0 to invalid 0, rejects >65535, rebuilds a clean v3
+  header from the current VisionImage calibration (never copies stale FCD
+  shape/dtype/version fields), and is verified through `DepthRangeLoader`.
+  `PLY` is a primary format (writes `<base>.ply` instead of an image; chain
+  two writers for FCD + PLY) using existing `_3d_data` without mutating it or
+  generating a local cloud from depth/calibration without attaching it.
+  Companion results files share the resolved base name (`<base>.json/.csv`),
+  succeed or fail atomically, and output image is always the input reference
+  with overlays, calibration and 3D data untouched.  The config shows only
+  applicable options: JPEG quality for JPEG, Save overlays for visual formats
+  (hidden for FCD/raw depth), PLY options only for PLY (Max points hidden when
+  `_3d_data` exists), and Results file format only while Save results is
+  checked.  Filename templates support `{tool}`, `{name}`, `{counter}`,
+  `{timestamp}`, `{date}`, `{time}`, `{width}`, `{height}` and reject path
+  separators; `{timestamp}` is `YYYYMMDD_HHMMSS_ffffff` (microseconds) and the
+  help page renders the token format table via the generic `tables` entry
+  support.  Auto-increment checks all planned companion files before choosing
+  a suffix.
 - **Exact image math** -> ImageCalculator `add`/`subtract`/`abs_diff`/
   `add_constant` use OpenCV saturated ops (bit-exact).  `multiply` uses an
   exact `uint16` product and integer `// 255` (same truncation as the old
@@ -827,7 +849,7 @@ no cross-compilation.
   branch and its harness were removed after the root cause was isolated;
   `tests/ui/test_memory_lifecycle.py` guards the deferred dialog destruction
   and `scripts/memory_stress.py` covers the memory plateau.
-- Latest verification: `1238 passed, 11 skipped, 3 xfailed`; the 16 failures
+- Latest verification: `1269 passed, 11 skipped, 3 xfailed`; the 16 failures
   are the environment's missing `zbar` library.  The 39-frame depth job finds
   39/39 true detections with no false positives.  The 1005-frame
   geometry-vs-TemplateMatch gate: 0 lost/extra, max 5.535 px / 1.162 deg /

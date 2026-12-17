@@ -10,6 +10,7 @@ import falcocv.tools.histogram
 import falcocv.tools.image_calculator
 import falcocv.tools.color_range
 import falcocv.tools.image_transform
+import falcocv.tools.image_file_writer
 import falcocv.tools.gige_camera
 import falcocv.tools.python_script
 import falcocv.tools.block

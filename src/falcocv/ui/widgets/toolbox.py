@@ -37,6 +37,7 @@ TOOL_ORDER = {
         "Histogram",
         "Edge Detection",
         "Fixture Overlay",
+        "Image File Writer",
     ],
     "Inspection": [
         "Blob Detector",

@@ -155,6 +155,7 @@ GOLDEN_IMAGE_PORTS = {
     "Classifier": ({"input image"}, {"output image"}),
     "ColorRange": ({"input image"}, {"output image", "binary mask"}),
     "ImageTransform": ({"input image"}, {"output image"}),
+    "ImageFileWriter": ({"input image"}, {"output image"}),
     "DepthRangeLoader": (set(), {"output image"}),
     "EdgeDetection": ({"input image"}, {"output image"}),
     "FiltersTool": ({"input image"}, {"output image"}),

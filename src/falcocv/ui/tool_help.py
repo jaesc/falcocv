@@ -27,6 +27,7 @@ TYPE_TO_HELP_KEY = {
     "ImageCalculatorTool": "Image Calculator",
     "ColorRange": "Color Range",
     "ImageTransform": "Image Transform",
+    "ImageFileWriter": "Image File Writer",
     "TemplateMatch": "Template Match",
     "ShapeMatch": "Shape Match",
     "BarcodeDecoder": "Barcode Decoder",
@@ -989,6 +990,121 @@ TOOL_HELP["Image Transform"] = {
         "one."
     ),
     "see_also": ["Filters", "Color Range", "Fixture Overlay", "Plane Fitter"],
+}
+
+TOOL_HELP["Image File Writer"] = {
+    "name": "Image File Writer",
+    "category": "Processing",
+    "purpose": (
+        "Saves the current image to disk and passes it through unchanged. "
+        "Supports standard image formats, calibrated FCD v3 depth files, "
+        "PLY point-cloud output and optional JSON/CSV results files."
+    ),
+    "inputs": [
+        {"name": "input image", "type": "VisionImage / ndarray",
+         "description": "Image, depth/range map or annotated VisionImage to save."},
+        {"name": "results", "type": "ToolResults (optional)",
+         "description": "Optional upstream results to save as a companion JSON or CSV results file."},
+    ],
+    "outputs": [
+        {"name": "output image", "type": "VisionImage",
+         "description": "The input image passed through by reference with overlays, calibration and 3D data intact."},
+    ],
+    "params": [
+        {"name": "directory", "default": '""',
+         "description": "Output folder. Environment variables and ~ are expanded."},
+        {"name": "filename_template", "default": '"{tool}_{counter:06d}"',
+         "description": "File name without extension. Tokens: {tool}, {name}, {counter}, {timestamp}, {date}, {time}, {width}, {height}; see Filename Tokens below."},
+        {"name": "format", "default": '"PNG"',
+         "description": "PNG, JPEG, BMP, TIFF, FCD or PLY. FCD is the calibrated raw-uint16 LZ4 depth container (v3); PLY writes an ASCII point cloud as the primary output."},
+        {"name": "jpeg_quality", "default": "95",
+         "description": "JPEG quality (1-100)."},
+        {"name": "overwrite_mode", "default": '"Auto-increment"',
+         "description": "'Auto-increment' appends _001, _002... when any target file exists; 'Overwrite' replaces the files."},
+        {"name": "create_directories", "default": "True",
+         "description": "Create the output folder when it does not exist."},
+        {"name": "save_overlays", "default": "False",
+         "description": "Render overlays onto a copy for visual image outputs. Ignored for FCD and raw depth."},
+        {"name": "save_results", "default": "True",
+         "description": "Write a companion results file (JSON/CSV) when the optional results input is connected."},
+        {"name": "results_format", "default": '"JSON"',
+         "description": "Results file format: 'JSON' or 'CSV'."},
+        {"name": "ply_colors", "default": "True",
+         "description": "PLY format only: include RGB colors (existing cloud colors or TURBO intensity colors)."},
+        {"name": "ply_target_points", "default": "1000000",
+         "description": "PLY format only: maximum point count when generating a cloud from depth; 0 exports every valid pixel."},
+    ],
+    "result": None,
+    "tables": [
+        {
+            "title": "Filename Tokens",
+            "headers": ["Token", "Format / Meaning", "Example"],
+            "code_columns": [0, 2],
+            "rows": [
+                ["{tool}", "Sanitized tool name", "Image_File_Writer"],
+                ["{name}", "Alias of {tool}", "Image_File_Writer"],
+                ["{counter}", "Successful-save counter, starts at 1", "1"],
+                ["{counter:06d}", "Counter with Python format spec", "000001"],
+                ["{date}", "Local date YYYYMMDD", "20261217"],
+                ["{time}", "Local time HHMMSS", "143508"],
+                [
+                    "{timestamp}",
+                    "Local date and time with microseconds, "
+                    "YYYYMMDD_HHMMSS_ffffff",
+                    "20261217_143508_123456",
+                ],
+                ["{width}", "Input image width", "2448"],
+                ["{height}", "Input image height", "2048"],
+            ],
+        },
+        {
+            "title": "Template Examples",
+            "headers": ["Template", "Example filename"],
+            "code_columns": [0, 1],
+            "rows": [
+                [
+                    "{tool}_{counter:06d}",
+                    "Image_File_Writer_000001.png",
+                ],
+                ["pieza_{counter:06d}", "pieza_000001.png"],
+                [
+                    "{date}_{time}_{width}x{height}_{counter:04d}",
+                    "20261217_143508_2448x2048_0001.png",
+                ],
+                [
+                    "pieza_{timestamp}",
+                    "pieza_20261217_143508_123456.fcd",
+                ],
+                [
+                    "{tool}_{name}_{counter:06d}_{date}_{time}_"
+                    "{timestamp}_{width}x{height}",
+                    "Image_File_Writer_Image_File_Writer_000001_"
+                    "20261217_143508_123456_2448x2048.png",
+                ],
+            ],
+        },
+    ],
+    "notes": (
+        "Standard image formats are saved atomically. For depth images, FCD "
+        "converts the 2D float32 raw counts to uint16: fractions are rounded, "
+        "NaN/Inf/<=0 become invalid 0, and values above 65535 fail with an "
+        "error. The FCD header receives the current image calibration "
+        "(scale_x/y -> x_res/y_res, scale_z -> z_scale, offset_z -> z_offset) "
+        "and does not copy stale structural header fields from an input FCD. "
+        "Raw depth PNG/TIFF outputs are uint16 without calibration; JPEG/BMP "
+        "reject depth. PLY is a format: it writes <base>.ply instead of an "
+        "image, uses existing _3d_data when present (without mutating it) or "
+        "generates a local cloud from depth and calibration without attaching "
+        "it to the input. To save FCD and PLY together, chain two Image File "
+        "Writer tools. Results files share the resolved base name "
+        "(<base>.fcd/.png/.jpg/.tiff/.ply + <base>.json/.csv). The tool is a "
+        "passthrough: output image is the same input image/reference with "
+        "overlays, calibration and 3D data intact. The filename template is "
+        "a file name without extension; the selected format appends its "
+        "extension automatically. {timestamp} uses six fractional-second "
+        "digits (microseconds)."
+    ),
+    "see_also": ["Image Loader", "Depth/Range Loader", "Image Transform", "Filters"],
 }
 
 TOOL_HELP["Edge Detection"] = {

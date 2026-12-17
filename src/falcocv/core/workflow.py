@@ -20,6 +20,7 @@ _TOOL_MODULE_MAP: dict[str, str] = {
     "ImageCalculatorTool": "falcocv.tools.image_calculator",
     "ColorRange": "falcocv.tools.color_range",
     "ImageTransform": "falcocv.tools.image_transform",
+    "ImageFileWriter": "falcocv.tools.image_file_writer",
     "OCR": "falcocv.tools.ocr",
     "FixtureOverlay": "falcocv.tools.fixture_overlay",
     "PlaneFitter": "falcocv.tools.plane_fitter",

@@ -111,6 +111,11 @@ def generate_pointcloud(depth, x_res=1.0, y_res=1.0, z_res=1.0, z_offset=0.0,
     return result
 
 
+def intensity_colors(intensity, colormap="TURBO"):
+    """Return RGB colors for point-cloud intensities (public wrapper)."""
+    return _intensity_colors(intensity, colormap)
+
+
 def ensure_pointcloud_colors(vimg, colormap="TURBO"):
     """Generate point-cloud colors on demand.
 
@@ -592,7 +597,7 @@ class VoxelIndex:
 
 __all__ = [
     "range_to_pointcloud", "range_to_pointcloud_metric",
-    "load_ply", "save_ply",
+    "intensity_colors", "load_ply", "save_ply",
     "extract_roi_3d", "axis_aligned_bounding_box",
     "VoxelIndex",
 ]
