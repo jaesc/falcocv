@@ -1,9 +1,8 @@
-# FalcoCV — Industrial Machine Vision Framework
+# FalcoCV — Industrial Machine Vision for the Desktop
 
-[![PyPI](https://img.shields.io/pypi/v/falcocv)](https://pypi.org/project/falcocv/)
-[![Python](https://img.shields.io/badge/Python-3.13-blue)](https://pypi.org/project/falcocv/)
-[![Qt](https://img.shields.io/badge/UI-PyQt6-orange)](https://www.riverbankcomputing.com/software/pyqt/)
-[![OpenCV](https://img.shields.io/badge/Vision-OpenCV%205-red)](https://opencv.org/)
+[![Release](https://img.shields.io/github/v/release/jaesc/falcocv?label=release)](https://github.com/jaesc/falcocv/releases/latest)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#download-falcocv)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![CI](https://github.com/jaesc/falcocv/actions/workflows/ci.yml/badge.svg)](https://github.com/jaesc/falcocv/actions/workflows/ci.yml)
 
 <picture>
@@ -12,204 +11,104 @@
   <img src="src/falcocv/ui/assets/logo_lockup_light.png" alt="FalcoCV" width="380">
 </picture>
 
-FalcoCV is a modular machine vision environment for industrial automation. It
-combines a workflow-driven tool pipeline with real-time image processing,
-inspection, depth/3D analysis and camera acquisition, plus a web-based HMI for
-operator dashboards.
+**Build industrial inspection pipelines on your desktop, from classic 2D vision
+to depth/3D analysis and browser-based operator dashboards.**
 
-> FalcoCV is under active development: interfaces and job formats may change
-> between releases.
+FalcoCV is a workflow-driven machine vision environment: connect vision tools,
+tune them on real images with live overlays, and deploy an HMI to a web
+dashboard when the inspection is ready. The standalone app includes Python, Qt,
+OpenCV, ONNX Runtime, the native kernel and the models — no Python installation
+required.
 
-## Highlights
+> FalcoCV is actively developed: features and interfaces evolve, and you may
+> occasionally run into rough edges. Bug reports and feature requests are welcome.
 
-- **Workflow engine** — chain tools in an explicit execution order; the list
-  order is the contract and connections feed each tool's inputs. Jobs are
-  saved as `.cvj` files.
-- **Vision toolset** — acquisition, image enhancement, segmentation, template
-  and shape matching, code reading, measurement, line/circle fitting,
-  deep-learning inspection and 3D analysis.
-- **Depth + 3D** - depth/range loading, the native `.fcd` LZ4 container,
-  point clouds, plane fitting and a 3D viewer with world-space overlays. See
-  [`docs/DEPTH_FORMATS.md`](docs/DEPTH_FORMATS.md) and
-  [`docs/3D_CONVENTIONS.md`](docs/3D_CONVENTIONS.md).
-- **Fixture system** — per-image coordinate transforms; tools work in
-  fixture-relative coordinates.
-- **Vector overlays** — annotations are mathematical primitives rendered only
-  by visible viewers; source pixels are never modified.
-- **Scripting + debugger** — editor, breakpoints, stepping and variable/watch
-  panels. HMI runtime objects can be passed to job Python Scripts through the
-  shared `context` / `engine_context`; see
-  [`docs/HMI_CONTEXT.md`](docs/HMI_CONTEXT.md).
-- **HMI designer + web server** — design operator dashboards, deploy them to a
-  FastAPI server and open them from any browser.
-- **Communications runtime** — generic devices and tags in the `.hmi` project,
-  editable from the HMI Designer, with local and live signal monitors, Omron,
-  Beckhoff ADS, Siemens S7 and ADLINK DASK I/O drivers, plus Modbus TCP and
-  OPC UA clients and server runtimes.
-  Drafts can be saved with missing fields; Deploy and Signal Monitor require a
-  complete configuration. See [`docs/COMMS.md`](docs/COMMS.md).
-- **Persistent workspace** — window geometry, dock placement, splitter sizes
-  and table column widths are restored between runs. Use **View > Reset all
-  views** to return the current workspace to its defaults.
-- **Camera acquisition** — GigE Vision and USB3 Vision cameras through Harvesters
-  and a vendor GenTL producer.
+## Download FalcoCV
+
+### [⬇ Download the latest release](https://github.com/jaesc/falcocv/releases/latest)
+
+| Platform | Package |
+|---|---|
+| **Windows 10/11 x64** | `FalcoCV-<version>-windows-x64-setup.exe` (installer) or `FalcoCV-<version>-windows-x64.zip` (portable) |
+| **Linux x86_64** | `FalcoCV-<version>-linux-x86_64.AppImage` or `FalcoCV-<version>-linux-x86_64.zip` |
+| **Python integration** | `pip install falcocv` — see [Python package](#python-package-for-development--integration) |
+
+The standalone bundle requires no Python installation. Linux builds target
+glibc 2.34+ (Ubuntu 22.04+, Debian 12+, RHEL 9+). Every release includes
+`SHA256SUMS.txt`; Linux assets and the checksum file are signed with the FalcoCV
+GPG key. See [`docs/DOWNLOAD.md`](docs/DOWNLOAD.md) for file names, checksums and
+verification commands.
+
+**First run:** launch `FalcoCV`, open or build a job, and press **Run**. A
+ready-made demonstration job lives in the repository at
+[`examples/demo_inspection.cvj`](examples/demo_inspection.cvj).
+
+![FalcoCV Vision Editor](docs/images/vision-editor.png)
+
+*Vision Editor with the demo inspection job: ordered workflow, annotated
+result and per-tool timing.*
+
+## What You Can Do
+
+- **Build inspection workflows without code** — drag tools into an ordered
+  pipeline, connect typed image/plane/results ports and see overlays and
+  per-tool timings immediately. Save jobs as portable `.cvj` files.
+- **Inspect and measure parts** — filters, color range, edge detection, blob
+  detection, template and edge-based shape matching, barcode/QR/DataMatrix/ArUco,
+  OCR, caliper line/circle fitting and table-driven measurements.
+- **Work in part coordinates** — fixture system, rotated and fixture-relative
+  ROIs, vector overlays and persistent workspace layout.
+- **Transform images** — rotate, scale, translate, affine and perspective
+  warps using static or dynamic point pairs.
+- **Analyze depth and 3D** — FCD v3 calibrated depth files, depth/range import,
+  point-cloud generation and export, plane fitting, height-blob segmentation
+  and an interactive 3D viewer.
+- **Add machine learning** — ONNX classifier and unsupervised anomaly detection
+  tools alongside the classic vision toolset.
+- **Script and debug** — embedded Python Script tool with breakpoints, stepping
+  and variable inspection, plus user package installation in the standalone app.
+- **Deploy operator HMIs** — visual HMI Designer, web dashboard/server, job
+  slots and a communications runtime with Omron, Beckhoff ADS, Siemens S7,
+  ADLINK DASK, Modbus TCP and OPC UA drivers.
+
+| Area | Included tools |
+|---|---|
+| **Acquisition** | Image Loader, Depth/Range Loader (FCD v3, TIFF, PNG, BMP, JPEG), GigE/USB3 Vision cameras via Harvesters |
+| **Processing** | Filters, Image Calculator, Color Range, Image Transform, Histogram, Edge Detection, Fixture Overlay, Image File Writer |
+| **Inspection** | Blob Detector, Template Match, Shape Match, Barcode Decoder, OCR, Measurement, Line Fit, Circle Fit |
+| **3D** | Plane Fitter, Height Blobs 3D, 3D point-cloud viewer |
+| **Machine Learning** | Classifier, Anomaly Detector (ONNX Runtime) |
+| **Logic & HMI** | Python Script with debugger, Block, HMI Designer, FastAPI web dashboard, communications and Modbus/OPC UA servers |
 
 ## Screenshots
 
-Generated with the bundled demo project by
-[`scripts/capture_readme_screenshots.py`](scripts/capture_readme_screenshots.py).
-The 3D view uses a synthetic point cloud; the HMI dashboard image is the
-Designer preview with representative runtime values.
-
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/vision-editor.png" alt="FalcoCV Vision Editor"></td>
     <td width="50%"><img src="docs/images/vision-3d.png" alt="FalcoCV 3D point-cloud viewer"></td>
+    <td width="50%"><img src="docs/images/hmi-designer.png" alt="FalcoCV HMI Designer"></td>
   </tr>
   <tr>
-    <td><b>Vision Editor</b><br>Workflow, result image and per-tool timing for the
-      demo inspection job.</td>
     <td><b>3D analysis</b><br>Interactive point-cloud viewer with a world-space
       ROI and world-coordinate navigation.</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/hmi-designer.png" alt="FalcoCV HMI Designer"></td>
-    <td><img src="docs/images/hmi-dashboard.png" alt="FalcoCV HMI dashboard preview"></td>
-  </tr>
-  <tr>
     <td><b>HMI Designer</b><br>Job slots, dashboard widgets, live preview and
       deployment controls.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/hmi-dashboard.png" alt="FalcoCV HMI dashboard preview"></td>
+    <td><img src="docs/images/hmi-servers.png" alt="FalcoCV Modbus and OPC UA server mappings"></td>
+  </tr>
+  <tr>
     <td><b>HMI dashboard</b><br>Operator view with verdict, measurement and
       runtime log (preview data).</td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/images/hmi-servers.png" alt="FalcoCV Modbus and OPC UA server mappings"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><b>Communications servers</b><br>Explicit Modbus TCP and
-      OPC UA mappings exposed from HMI communications tags.</td>
+    <td><b>Communications servers</b><br>Explicit Modbus TCP and OPC UA mappings
+      exposed from HMI communications tags.</td>
   </tr>
 </table>
 
-## Install
-
-FalcoCV is distributed as a wheel for Windows x86_64 and Linux x86_64
-(CPython 3.13.x):
-
-```bash
-python -m pip install falcocv
-```
-
-Python 3.13 is the only supported version for this release. The native kernel
-ships inside the wheel, so no compiler is needed. On Windows, install the
-Microsoft Visual C++ 2015-2022 Redistributable (x64); ONNX Runtime and the
-native kernel use that runtime. On platforms without a wheel, `pip` builds it
-from the sdist and needs Python 3.13.x, CMake 3.20+ and a C++17 compiler. On
-Linux the wheels target glibc 2.34+ (Ubuntu 22.04+, Debian 12+, RHEL 9+), which
-is what PyQt6 requires.
-GigE and USB3 Vision cameras only need the vendor GenTL producer (`.cti` file);
-the Harvesters integration is installed by default.
-
-### Standalone bundle
-
-Windows x64 and Linux x86_64 standalone packages (installer, AppImage and
-portable ZIP) are attached to each GitHub release. They include Python, Qt,
-OpenCV, ONNX Runtime, the native kernel and the models, so no Python
-installation is required. See [`docs/DOWNLOAD.md`](docs/DOWNLOAD.md) for the
-download links and checksum/GPG verification instructions.
-
-### From source
-
-Requires CPython 3.13.x:
-
-```bash
-git clone https://github.com/jaesc/falcocv.git
-cd falcocv
-python -m pip install ".[dev]"
-```
-
-### PLC communications
-
-The optional PLC extra installs the Omron, Beckhoff and Siemens libraries:
-
-```bash
-python -m pip install "falcocv[plc]"
-# from source:
-python -m pip install -e ".[plc]"
-```
-
-It includes `aphyt` (Omron), `pyads` (Beckhoff ADS) and `python-snap7`
-(Siemens S7). Driver imports are lazy, so the rest of FalcoCV can be used
-without these dependencies. Write verification is opt-in; when enabled,
-`write_retries` adds verification retries, while without verification the
-driver trusts the library response and never retries. A device configuration
-may be saved incomplete (for example Siemens without a host) and completed
-later; only Deploy and execution require every field and tag address.
-Hardware-specific prerequisites:
-
-- Omron: reachable NJ/NX controller; no persistent dictionary file is used.
-- Beckhoff: TwinCAT ADS route configured in the router. The optional
-  `ip_address` is only needed for Linux or routed/NAT networks. `TcAdsDll.dll`
-  comes from TwinCAT or `%APPDATA%/FalcoCV/native/beckhoff/`.
-- Siemens: PUT/GET enabled on S7-1200/1500 and non-optimized DBs for absolute
-  addressing. S7-300/400 use absolute addressing normally. The `python-snap7`
-  3.x package is pure Python and needs no DLL.
-- ADLINK: install the DASK SDK for the card model on Windows x64. FalcoCV
-  detects the runtime automatically; if it is not on the system path, use the
-  Driver setup actions to select the SDK folder or place the DLLs in
-  `%APPDATA%/FalcoCV/native/adlink/`. `Test card` confirms that the card can be
-  registered. Digital and analog DASK tags are supported.
-- Beckhoff: the Driver setup panel checks `pyads` and `TcAdsDll.dll` and always
-  reminds you to configure the ADS route. `Test connection` verifies the route
-  and target AMS Net ID before deploying.
-
-For Modbus TCP and OPC UA clients/servers install the protocol extra:
-
-```bash
-python -m pip install "falcocv[protocols]"
-```
-
-The **Servers** tab exposes existing tags through explicit Modbus TCP or OPC UA
-mappings. Modbus has no authentication; OPC UA server security is anonymous in
-this first release, so keep both on trusted networks.
-
-### Models
-
-ONNX models are not bundled with the package; they are downloaded on first use
-to:
-
-- Windows: `%APPDATA%/FalcoCV/models`
-- Linux: `$XDG_DATA_HOME/FalcoCV/models` (or `~/.local/share/FalcoCV/models`)
-
-The splash screen shows progress and startup waits until the models are ready.
-To pre-download or repair them:
-
-```bash
-falcocv download-models
-# or the dedicated entry point
-falcocv-download-models
-```
-
-To use an existing local bundle instead (offline or pre-provisioned machines),
-point `FALCOCV_MODELS_DIR` at the folder that contains the model files.
-
-Downloads come from a GitHub Release. Override the base URL to use a mirror:
-
-```bash
-export FALCOCV_MODELS_URL="https://mirror.example.com/falcocv/models-v1"
-```
-
-## Run
-
-| Command | What runs |
-|---------|-----------|
-| `falcocv` or `python -m falcocv` | Vision Editor (desktop) |
-| `falcocv-server` | Web server / dashboard |
-| `falcocv-hmi` | Standalone HMI Designer |
-| `falcocv download-models` | Download/verify ONNX models |
-
-The web dashboard is served at `http://localhost:8000`; HMI pages are available
-at `http://localhost:8000/?id=<project_id>`.
+Screenshots are generated from the bundled demo project by
+[`scripts/capture_readme_screenshots.py`](scripts/capture_readme_screenshots.py).
+The 3D view uses a synthetic point cloud; the HMI dashboard image is the
+Designer preview with representative runtime values.
 
 ## Demo
 
@@ -219,44 +118,89 @@ their distance with **Measurement**:
 
 ![Demo result](examples/result_ok.jpg)
 
+The demo dataset contains 14 synthetic images: 10 OK (including cosmetic
+scratches and stains) and 4 NG (missing, blocked, extra or wrongly spaced
+holes). It is fully reproducible — see [`examples/README.md`](examples/README.md).
+
+Run the demo headlessly after cloning the repository:
+
 ```bash
 git clone https://github.com/jaesc/falcocv.git
 cd falcocv
 falcocv run examples/demo_inspection.cvj --output results.json
+# Standalone bundle console executable:
+# FalcoCVCLI run examples/demo_inspection.cvj --output results.json
 ```
 
-The dataset is 14 synthetic images (10 OK, including cosmetic scratches and
-stains; 4 NG: missing/blocked/extra hole and wrong hole spacing). Image
-generation, the trained job and the annotated results are scripted and
-reproducible — see [`examples/README.md`](examples/README.md). All of it is
-original CC0 artwork.
+To inspect all 14 frames with overlays, open the job in the Vision Editor.
 
-## Architecture
+## Python Package (for Development & Integration)
 
-```
-src/falcocv/
-├── core/        Workflow engine, VisionImage, overlays, ROI, model resolver
-├── tools/       Vision tools
-├── ui/          PyQt6 widgets, viewers, ROI editors, HMI designer
-├── web/         FastAPI server, HMI workers, dashboard
-├── comms/       devices, tags, PLC/protocol drivers, Modbus/OPC UA servers
-├── main.py      Vision Editor
-├── hmi_designer.py  standalone HMI Designer
-├── cli.py       `falcocv` / `python -m falcocv`
-└── version.py   single source of truth for the package version
+The standalone release is the recommended way to use FalcoCV. The Python
+package is intended for development, automation and embedding FalcoCV in Python
+workflows.
 
-cpp/kernel/      Native kernel (no OpenCV)
-tests/           Pytest suite
+[![PyPI](https://img.shields.io/pypi/v/falcocv)](https://pypi.org/project/falcocv/)
+[![Python](https://img.shields.io/badge/Python-3.13-blue)](https://pypi.org/project/falcocv/)
+
+```bash
+python -m pip install falcocv
 ```
 
-FalcoCV is Python-first: tools and algorithms use OpenCV/NumPy unless a measured
-benchmark shows a real end-to-end win. A small C++ kernel collects only those
-performance-critical hot paths, so the native surface stays minimal and does not
-shape the tool API. It has no OpenCV dependency; OpenCV is provided by
-`opencv-python`.
+- Supported Python: **CPython 3.13.x**. Platforms: Windows x86_64 and Linux
+  x86_64 (glibc 2.34+).
+- The native kernel ships inside the wheel; no compiler is needed.
+- On Windows, install the Microsoft Visual C++ 2015–2022 Redistributable (x64)
+  for ONNX Runtime and the native kernel.
+- ONNX models are not bundled in the wheel; they download on first use to
+  `%APPDATA%/FalcoCV/models` (Windows) or `$XDG_DATA_HOME/FalcoCV/models`
+  (Linux). Pre-download with `falcocv download-models`. Set
+  `FALCOCV_MODELS_DIR` to use an offline folder, or `FALCOCV_MODELS_URL` to use
+  a mirror.
+- Without a prebuilt wheel, `pip` builds from the sdist and needs Python 3.13,
+  CMake 3.20+ and a C++17 compiler.
 
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the module layout and
-[`benchmarks/`](benchmarks/) for the performance harness.
+### Optional Extras
+
+```bash
+pip install "falcocv[plc]"        # Omron (aphyt), Beckhoff ADS (pyads), Siemens S7 (python-snap7)
+pip install "falcocv[protocols]"  # Modbus TCP and OPC UA clients/servers
+```
+
+The standalone bundle includes the communications drivers. Vendor libraries
+such as ADLINK DASK or Beckhoff `TcAdsDll.dll` are resolved from the system,
+`FALCOCV_NATIVE_DIR`, `%APPDATA%/FalcoCV/native/<driver>` or an explicit driver
+path. Hardware setup, addressing and server security notes are documented in
+[`docs/COMMS.md`](docs/COMMS.md).
+
+### Python Commands
+
+| Command | What runs |
+|---|---|
+| `falcocv` or `python -m falcocv` | Vision Editor (desktop) |
+| `falcocv-server` | Web server / dashboard |
+| `falcocv-hmi` | Standalone HMI Designer |
+| `falcocv run job.cvj --output results.json` | Run a job headlessly |
+| `falcocv download-models` | Download or repair ONNX models |
+| `falcocv self-test` | Installation smoke test |
+
+The web dashboard is served at `http://localhost:8000`; HMI pages are
+available at `http://localhost:8000/?id=<project_id>`.
+
+## Documentation
+
+- [Download & verification](docs/DOWNLOAD.md)
+- [Standalone bundle and installers](docs/STANDALONE.md)
+- [Communications runtime and drivers](docs/COMMS.md)
+- [Depth formats and FCD v3](docs/DEPTH_FORMATS.md)
+- [3D conventions](docs/3D_CONVENTIONS.md)
+- [HMI context](docs/HMI_CONTEXT.md)
+- [Overlays and ownership](docs/OVERLAYS.md)
+- [Architecture](ARCHITECTURE.md)
+- [Demo dataset and pipeline](examples/README.md)
+
+The in-app **Help** dialog documents every tool, parameter, result field and
+application workflow.
 
 ## Development
 
@@ -280,7 +224,11 @@ export PYTHONPATH=src     # Linux/macOS
 python -m falcocv
 ```
 
-### Native kernel
+### Native Kernel
+
+The native C++ kernel (`cpp/kernel/`) is intentionally small and has no OpenCV
+dependency; it covers measured hot paths (point-cloud generation, plane fitting
+and shape matching). The rest of the tools use OpenCV/NumPy.
 
 ```bat
 build_kernel.bat            :: configure + build + deploy to cpp/bin
@@ -296,15 +244,11 @@ Requirements: CMake 3.20+, a C++17 compiler, pybind11 and OpenMP. On Windows,
 Visual Studio 2022 with the "Desktop development with C++" workload is enough.
 No OpenCV build is required.
 
-## Testing
+### Testing
 
 ```bash
 pytest -q --ignore=tests/test_trainer_equivalence.py
-```
 
-Targeted runs:
-
-```bash
 pytest -q -m integration   # headless workflows, jobs, barcode, depth
 pytest -q -m ui            # offscreen Qt config dialogs / main window
 pytest -q -m web           # FastAPI / HMI endpoints
@@ -315,7 +259,28 @@ The suite covers the workflow engine, vision tools, UI (offscreen Qt) and
 web/HMI endpoints. The trainer-equivalence test needs the optional training
 toolchain (torch/timm) and is excluded.
 
-## Code signing policy
+### Architecture
+
+```text
+src/falcocv/
+├── core/        Workflow engine, VisionImage, overlays, ROI, model resolver
+├── tools/       Vision tools
+├── ui/          PyQt6 widgets, viewers, ROI editors, HMI designer
+├── web/         FastAPI server, HMI workers, dashboard
+├── comms/       devices, tags, PLC/protocol drivers, Modbus/OPC UA servers
+├── main.py      Vision Editor
+├── hmi_designer.py  standalone HMI Designer
+├── cli.py       `falcocv` / `python -m falcocv`
+└── version.py   single source of truth for the package version
+
+cpp/kernel/      Native kernel (no OpenCV)
+tests/           Pytest suite
+```
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the module layout and
+[`benchmarks/`](benchmarks/) for the performance harness.
+
+## Code Signing Policy
 
 Windows binaries are currently unsigned. The SignPath Foundation application
 was declined until the project has broader adoption; FalcoCV plans to reapply
